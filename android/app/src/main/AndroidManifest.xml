@@ -43,6 +43,7 @@
             <action android:name="android.intent.action.GET_CONTENT" />
         </intent>
         <provider android:authorities="android.media.tv" />
+        <package android:name="com.tcl.suspension" />
     </queries>
 
     <application
@@ -91,6 +92,19 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+        </service>
+
+        <service
+            android:name=".QuickSettingsKeyService"
+            android:exported="true"
+            android:label="FLauncher Quick Settings Key"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/quick_settings_accessibility" />
         </service>
 
         <meta-data
