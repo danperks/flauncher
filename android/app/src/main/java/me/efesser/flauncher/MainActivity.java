@@ -18,6 +18,7 @@
 
 package me.efesser.flauncher;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -30,6 +31,7 @@ import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.speech.RecognizerIntent;
 import android.util.Pair;
 
 import androidx.annotation.NonNull;
@@ -59,7 +61,11 @@ public class MainActivity extends FlutterActivity
     private final String APPS_EVENT_CHANNEL = "me.efesser.flauncher/event_apps";
     private final String NETWORK_EVENT_CHANNEL = "me.efesser.flauncher/event_network";
 
+    private static final int VOICE_SEARCH_REQUEST_CODE = 4201;
+    private static final String KATNISS_PACKAGE = "com.google.android.katniss";
+
     private MethodChannel methodChannel;
+    private MethodChannel.Result pendingVoiceSearchResult;
     private RtspPlayerManager rtspPlayerManager;
     private MediaSessionHelper mediaSessionHelper;
     private CameraConfigReceiver dynamicCameraConfigReceiver;
@@ -98,6 +104,7 @@ public class MainActivity extends FlutterActivity
                 case "getTvWatchNextPrograms" -> runInBackground(result, () -> TvProviderUtils.getWatchNextPrograms(this));
                 case "getUriBytes" -> runInBackground(result, () -> TvProviderUtils.readUriBytes(this, call.arguments()));
                 case "launchIntentUri" -> result.success(launchIntentUri(call.argument("intentUri"), call.argument("packageName")));
+                case "startVoiceSearch" -> startVoiceSearch(result);
                 default -> throw new IllegalArgumentException();
             }
         });
@@ -152,6 +159,7 @@ public class MainActivity extends FlutterActivity
 
     @Override
     protected void onDestroy() {
+        pendingVoiceSearchResult = null;
         CameraConfigReceiver.setListener(null);
         if (rtspPlayerManager != null) {
             rtspPlayerManager.disposeAll();
@@ -474,6 +482,61 @@ public class MainActivity extends FlutterActivity
             }
         }
         return packageName != null && launchApp(packageName);
+    }
+
+    private void startVoiceSearch(MethodChannel.Result result)
+    {
+        if (pendingVoiceSearchResult != null) {
+            pendingVoiceSearchResult.success(null);
+            pendingVoiceSearchResult = null;
+        }
+
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Search Stremio");
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+
+        PackageManager pm = getPackageManager();
+        intent.setPackage(KATNISS_PACKAGE);
+        if (pm.resolveActivity(intent, 0) == null) {
+            intent.setPackage(null);
+            if (pm.resolveActivity(intent, 0) == null) {
+                result.success(null);
+                return;
+            }
+        }
+
+        pendingVoiceSearchResult = result;
+        try {
+            startActivityForResult(intent, VOICE_SEARCH_REQUEST_CODE);
+        } catch (Exception ignored) {
+            pendingVoiceSearchResult = null;
+            result.success(null);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data)
+    {
+        if (requestCode == VOICE_SEARCH_REQUEST_CODE) {
+            MethodChannel.Result callback = pendingVoiceSearchResult;
+            pendingVoiceSearchResult = null;
+            if (callback != null) {
+                String spoken = null;
+                if (resultCode == Activity.RESULT_OK && data != null) {
+                    ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                    if (matches != null && !matches.isEmpty()) {
+                        String first = matches.get(0);
+                        if (first != null && !first.trim().isEmpty()) {
+                            spoken = first.trim();
+                        }
+                    }
+                }
+                callback.success(spoken);
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     private <T> void runInBackground(MethodChannel.Result result, java.util.concurrent.Callable<T> callable)

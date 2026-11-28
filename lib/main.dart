@@ -46,6 +46,7 @@ Future<void> main() async {
 
   runApp(MultiProvider(
       providers: [
+        Provider<FLauncherChannel>.value(value: fLauncherChannel),
         ChangeNotifierProvider.value(
             value: settingsService),
         ChangeNotifierProvider(create: (_) => AppsService(fLauncherChannel, fLauncherDatabase)),

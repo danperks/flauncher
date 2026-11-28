@@ -28,6 +28,7 @@ import 'package:flauncher/widgets/home/camera_card.dart';
 import 'package:flauncher/widgets/home/glass_clock_card.dart';
 import 'package:flauncher/widgets/home/hero_marquee.dart';
 import 'package:flauncher/widgets/home/now_playing_card.dart';
+import 'package:flauncher/widgets/home/search_modal.dart';
 import 'package:flauncher/widgets/launcher_alternative_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -47,52 +48,80 @@ class _FLauncherState extends State<FLauncher> {
   static const Duration _pageTransitionDuration = Duration(milliseconds: 450);
 
   final FocusNode _marqueeFocusNode = FocusNode(debugLabel: "marquee");
+  final FocusNode _searchFocusNode = FocusNode(debugLabel: "search");
   final FocusNode _settingsFocusNode = FocusNode(debugLabel: "settings");
   final FocusNode _cameraFocusNode = FocusNode(debugLabel: "camera");
   final ScrollController _page2ScrollController = ScrollController();
   bool _showingAllApps = false;
+  bool _searchOpen = false;
 
   @override
   void dispose() {
     _marqueeFocusNode.dispose();
+    _searchFocusNode.dispose();
     _settingsFocusNode.dispose();
     _cameraFocusNode.dispose();
     _page2ScrollController.dispose();
     super.dispose();
   }
 
+  Future<void> _openSearch(BuildContext context) async {
+    if (_searchOpen) {
+      return;
+    }
+    _searchOpen = true;
+    try {
+      await showSearchModal(context);
+    } finally {
+      _searchOpen = false;
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => FocusTraversalGroup(
-    policy: RowByRowTraversalPolicy(),
-    child: Stack(
-      children: [
-        Consumer<WallpaperService>(
-          builder: (_, wallpaperService, __) => _wallpaper(context, wallpaperService)
-        ),
-        Consumer<LauncherState>(
-          builder: (_, state, child) => Visibility(
-            child: child!,
-            replacement: const Center(
-              child: AlternativeLauncherView()
-            ),
-            visible: state.launcherVisible
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (node, event) {
+      if (event is KeyDownEvent &&
+          (event.logicalKey == LogicalKeyboardKey.browserSearch ||
+              event.logicalKey == LogicalKeyboardKey.find)) {
+        _openSearch(context);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+    child: FocusTraversalGroup(
+      policy: RowByRowTraversalPolicy(),
+      child: Stack(
+        children: [
+          Consumer<WallpaperService>(
+            builder: (_, wallpaperService, __) => _wallpaper(context, wallpaperService)
           ),
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            body: Consumer<AppsService>(
-              builder: (context, appsService, _) {
-                if (appsService.initialized) {
-                  return _home(context, appsService);
+          Consumer<LauncherState>(
+            builder: (_, state, child) => Visibility(
+              child: child!,
+              replacement: const Center(
+                child: AlternativeLauncherView()
+              ),
+              visible: state.launcherVisible
+            ),
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              body: Consumer<AppsService>(
+                builder: (context, appsService, _) {
+                  if (appsService.initialized) {
+                    return _home(context, appsService);
+                  }
+                  else {
+                    return _emptyState(context);
+                  }
                 }
-                else {
-                  return _emptyState(context);
-                }
-              }
+              )
             )
           )
-        )
-      ]
-    )
+        ]
+      )
+    ),
   );
 
   /// Two stacked full-screen pages: the hero (marquee, clock, dock) and the regular
@@ -187,7 +216,11 @@ class _FLauncherState extends State<FLauncher> {
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
             children: [
-              GlassClockCard(settingsFocusNode: _settingsFocusNode),
+              GlassClockCard(
+                settingsFocusNode: _settingsFocusNode,
+                searchFocusNode: _searchFocusNode,
+                onSearch: () => _openSearch(context),
+              ),
               AnimatedSize(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,

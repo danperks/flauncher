@@ -18,7 +18,6 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class FLauncherChannel {
@@ -83,6 +82,16 @@ class FLauncherChannel {
 
   Future<bool> launchIntentUri(String? intentUri, String packageName) async =>
       await _methodChannel.invokeMethod("launchIntentUri", {"intentUri": intentUri, "packageName": packageName});
+
+  Future<String?> startVoiceSearch() async {
+    try {
+      final String? result = await _methodChannel.invokeMethod<String>("startVoiceSearch");
+      final String? trimmed = result?.trim();
+      return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    } catch (_) {
+      return null;
+    }
+  }
 
   void addAppsChangedListener(void Function(Map<String, dynamic>) listener) =>
       _appsEventChannel.receiveBroadcastStream().listen((event) {

@@ -447,11 +447,13 @@ void main() {
       addTearDown(nowPlayingService.dispose);
 
       final heroFocus = FocusNode(debugLabel: "hero");
+      final searchFocus = FocusNode(debugLabel: "search");
       final settingsFocus = FocusNode(debugLabel: "settings");
       final cameraFocus = FocusNode(debugLabel: "camera");
       final dockLeftFocus = FocusNode(debugLabel: "dock-left");
       final dockRightFocus = FocusNode(debugLabel: "dock-right");
       addTearDown(heroFocus.dispose);
+      addTearDown(searchFocus.dispose);
       addTearDown(settingsFocus.dispose);
       addTearDown(cameraFocus.dispose);
       addTearDown(dockLeftFocus.dispose);
@@ -503,7 +505,10 @@ void main() {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            GlassClockCard(settingsFocusNode: settingsFocus),
+                            GlassClockCard(
+                              settingsFocusNode: settingsFocus,
+                              searchFocusNode: searchFocus,
+                            ),
                             const Padding(
                               padding: EdgeInsets.only(top: 10),
                               child: NowPlayingCard(),
@@ -558,7 +563,19 @@ void main() {
       await tester.pump();
       expect(settingsFocus.hasFocus, isTrue);
 
-      // Left from Settings -> Hero button
+      // Left from Settings -> Search icon -> Right back to Settings -> Left to Search -> Left to Hero
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(searchFocus.hasFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(settingsFocus.hasFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(searchFocus.hasFocus, isTrue);
+
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pump();
       expect(heroFocus.hasFocus, isTrue);
