@@ -25,6 +25,7 @@ import android.view.Surface;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -33,6 +34,7 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.rtsp.RtspMediaSource;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -273,7 +275,17 @@ public class RtspPlayerManager implements MethodChannel.MethodCallHandler {
                         .setBufferDurationsMs(500, 1500, 250, 500)
                         .build();
 
+                // Camera previews are muted; disable the audio track so IP cameras with
+                // non-standard/stalled RTSP AAC audio tracks cannot block ExoPlayer in
+                // STATE_BUFFERING after rendering the first video frame.
+                DefaultTrackSelector trackSelector = new DefaultTrackSelector(context);
+                trackSelector.setParameters(
+                        trackSelector.buildUponParameters()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                );
+
                 ExoPlayer exoPlayer = new ExoPlayer.Builder(context)
+                        .setTrackSelector(trackSelector)
                         .setLoadControl(loadControl)
                         .build();
                 exoPlayer.setVolume(0f);
