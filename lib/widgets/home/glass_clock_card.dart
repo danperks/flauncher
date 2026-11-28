@@ -34,83 +34,85 @@ class GlassClockCard extends StatelessWidget {
   const GlassClockCard({super.key, required this.settingsFocusNode});
 
   @override
-  Widget build(BuildContext context) => GlassPanel(
-    borderRadius: 16,
-    padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Selector<SettingsService, ({bool showTime, bool showDate, String timeFormat})>(
-          selector: (_, settings) => (
-            showTime: settings.showTimeInStatusBar,
-            showDate: settings.showDateInStatusBar,
-            timeFormat: settings.timeFormat,
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: GlassPanel(
+      borderRadius: 16,
+      padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Selector<SettingsService, ({bool showTime, bool showDate, String timeFormat})>(
+            selector: (_, settings) => (
+              showTime: settings.showTimeInStatusBar,
+              showDate: settings.showDateInStatusBar,
+              timeFormat: settings.timeFormat,
+            ),
+            builder: (_, settings, __) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (settings.showTime)
+                  DateTimeWidget(
+                    settings.timeFormat,
+                    key: ValueKey(settings.timeFormat),
+                    textStyle: const TextStyle(
+                      fontSize: 30,
+                      height: 1.05,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0.4,
+                      color: Colors.white,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                if (settings.showDate)
+                  DateTimeWidget(
+                    _dateFormat,
+                    updateInterval: const Duration(minutes: 1),
+                    textStyle: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white.withOpacity(0.82),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          builder: (_, settings, __) => Column(
+          const SizedBox(width: 12),
+          Container(width: 1, height: 38, color: Colors.white.withOpacity(0.14)),
+          const SizedBox(width: 8),
+          Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (settings.showTime)
-                DateTimeWidget(
-                  settings.timeFormat,
-                  key: ValueKey(settings.timeFormat),
-                  textStyle: const TextStyle(
-                    fontSize: 30,
-                    height: 1.05,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 0.4,
-                    color: Colors.white,
-                    fontFeatures: [FontFeature.tabularFigures()],
+              Padding(
+                padding: const EdgeInsets.all(2),
+                child: IconTheme(
+                  data: IconThemeData(size: 16, color: Colors.white.withOpacity(0.85)),
+                  child: const NetworkWidget(),
+                ),
+              ),
+              const SizedBox(height: 2),
+              FocusGlow(
+                focusNode: settingsFocusNode,
+                focusedScale: 1.15,
+                onActivate: () => showDialog(context: context, builder: (_) => const SettingsPanel()),
+                builder: (context, focused) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 120),
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: focused ? Colors.white : Colors.transparent,
+                  ),
+                  child: Icon(
+                    Icons.settings_outlined,
+                    size: 17,
+                    color: focused ? Colors.black : Colors.white.withOpacity(0.85),
                   ),
                 ),
-              if (settings.showDate)
-                DateTimeWidget(
-                  _dateFormat,
-                  updateInterval: const Duration(minutes: 1),
-                  textStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withOpacity(0.82),
-                  ),
-                ),
+              ),
             ],
           ),
-        ),
-        const SizedBox(width: 12),
-        Container(width: 1, height: 38, color: Colors.white.withOpacity(0.14)),
-        const SizedBox(width: 8),
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(2),
-              child: IconTheme(
-                data: IconThemeData(size: 16, color: Colors.white.withOpacity(0.85)),
-                child: const NetworkWidget(),
-              ),
-            ),
-            const SizedBox(height: 2),
-            FocusGlow(
-              focusNode: settingsFocusNode,
-              focusedScale: 1.15,
-              onActivate: () => showDialog(context: context, builder: (_) => const SettingsPanel()),
-              builder: (context, focused) => AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: focused ? Colors.white : Colors.transparent,
-                ),
-                child: Icon(
-                  Icons.settings_outlined,
-                  size: 17,
-                  color: focused ? Colors.black : Colors.white.withOpacity(0.85),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

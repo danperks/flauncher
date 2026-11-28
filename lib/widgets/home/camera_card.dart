@@ -16,8 +16,6 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import 'dart:ui';
-
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/widgets/home/glass.dart';
 import 'package:flutter/foundation.dart';
@@ -199,15 +197,17 @@ class _RtspVideoViewState extends State<RtspVideoView> {
       return const ColoredBox(color: Colors.black);
     }
 
-    return ColoredBox(
-      color: Colors.black,
-      child: FittedBox(
-        fit: widget.resizeMode == "fit" ? BoxFit.contain : BoxFit.cover,
-        clipBehavior: Clip.hardEdge,
-        child: SizedBox(
-          width: _videoWidth,
-          height: _videoHeight,
-          child: Texture(textureId: id),
+    return RepaintBoundary(
+      child: ColoredBox(
+        color: Colors.black,
+        child: FittedBox(
+          fit: widget.resizeMode == "fit" ? BoxFit.contain : BoxFit.cover,
+          clipBehavior: Clip.hardEdge,
+          child: SizedBox(
+            width: _videoWidth,
+            height: _videoHeight,
+            child: Texture(textureId: id),
+          ),
         ),
       ),
     );
@@ -301,114 +301,115 @@ class _CameraCardState extends State<CameraCard> with WidgetsBindingObserver {
           final bool effectivePaused = widget.paused || _fullscreenOpen || _appPaused;
           final AppLocalizations? localizations = AppLocalizations.of(context);
 
-          return FocusGlow(
-            focusNode: widget.focusNode,
-            borderRadius: CameraCard.borderRadius,
-            focusedScale: 1.04,
-            onActivate: () => _openFullscreen(context, config.url, config.label),
-            builder: (context, focused) => AnimatedContainer(
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOutCubic,
-              width: widget.compact ? CameraCard.compactCardWidth : CameraCard.cardWidth,
-              child: AspectRatio(
-                aspectRatio: 16 / 9,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.55),
-                    borderRadius: BorderRadius.circular(CameraCard.borderRadius),
-                    border: Border.all(
-                      color: focused ? Colors.white : Colors.white.withOpacity(0.18),
-                      width: focused ? 2.0 : 1.0,
+          return RepaintBoundary(
+            child: FocusGlow(
+              focusNode: widget.focusNode,
+              borderRadius: CameraCard.borderRadius,
+              focusedScale: 1.04,
+              onActivate: () => _openFullscreen(context, config.url, config.label),
+              builder: (context, focused) => AnimatedContainer(
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                width: widget.compact ? CameraCard.compactCardWidth : CameraCard.cardWidth,
+                child: AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.55),
+                      borderRadius: BorderRadius.circular(CameraCard.borderRadius),
+                      border: Border.all(
+                        color: focused ? Colors.white : Colors.white.withOpacity(0.18),
+                        width: focused ? 2.0 : 1.0,
+                      ),
                     ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(CameraCard.borderRadius - 1.5),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        RtspVideoView(
-                          key: ValueKey(config.url),
-                          url: config.url,
-                          paused: effectivePaused,
-                          resizeMode: "zoom",
-                          onStateChanged: (state) {
-                            if (mounted && _streamState != state) {
-                              setState(() => _streamState = state);
-                            }
-                          },
-                        ),
-                        if (_streamState != CameraStreamState.playing)
-                          Container(
-                            color: Colors.black.withOpacity(0.45),
-                            alignment: Alignment.center,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white70,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  _streamState == CameraStreamState.error
-                                      ? (localizations?.cameraReconnecting ?? "Reconnecting...")
-                                      : (localizations?.cameraConnecting ?? "Connecting..."),
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: Colors.white.withOpacity(0.85),
-                                  ),
-                                ),
-                              ],
-                            ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(CameraCard.borderRadius - 1.5),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          RtspVideoView(
+                            key: ValueKey(config.url),
+                            url: config.url,
+                            paused: effectivePaused,
+                            resizeMode: "zoom",
+                            onStateChanged: (state) {
+                              if (mounted && _streamState != state) {
+                                setState(() => _streamState = state);
+                              }
+                            },
                           ),
-                        const Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          height: 52,
-                          child: IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.bottomCenter,
-                                  end: Alignment.topCenter,
-                                  colors: [Color(0xC0000000), Color(0x00000000)],
+                          if (_streamState != CameraStreamState.playing)
+                            Container(
+                              color: Colors.black.withOpacity(0.45),
+                              alignment: Alignment.center,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white70,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    _streamState == CameraStreamState.error
+                                        ? (localizations?.cameraReconnecting ?? "Reconnecting...")
+                                        : (localizations?.cameraConnecting ?? "Connecting..."),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white.withOpacity(0.85),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          const Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: 52,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.bottomCenter,
+                                    end: Alignment.topCenter,
+                                    colors: [Color(0xC0000000), Color(0x00000000)],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        Positioned(
-                          left: 10,
-                          bottom: 8,
-                          right: 10,
-                          child: Row(
-                            children: [
-                              _LiveLabelPill(label: config.label, state: _streamState),
-                              const Spacer(),
-                              if (focused)
-                                Container(
-                                  padding: const EdgeInsets.all(4),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.92),
-                                    shape: BoxShape.circle,
+                          Positioned(
+                            left: 10,
+                            bottom: 8,
+                            right: 10,
+                            child: Row(
+                              children: [
+                                _LiveLabelPill(label: config.label, state: _streamState),
+                                const Spacer(),
+                                if (focused)
+                                  Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white.withOpacity(0.92),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.open_in_full_rounded,
+                                      size: 12,
+                                      color: Colors.black,
+                                    ),
                                   ),
-                                  child: const Icon(
-                                    Icons.open_in_full_rounded,
-                                    size: 12,
-                                    color: Colors.black,
-                                  ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -433,44 +434,41 @@ class _LiveLabelPill extends StatelessWidget {
       CameraStreamState.error => const Color(0xFFF87171),
     };
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(999),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-          decoration: BoxDecoration(
-            color: Colors.black.withOpacity(0.52),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: Colors.white.withOpacity(0.16), width: 0.8),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 6.5,
-                height: 6.5,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                  boxShadow: [BoxShadow(color: dotColor.withOpacity(0.7), blurRadius: 6)],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.2,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xC4141821), Color(0xD90B0E14)],
         ),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withOpacity(0.18), width: 0.8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6.5,
+            height: 6.5,
+            decoration: BoxDecoration(
+              color: dotColor,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.2,
+              color: Colors.white,
+            ),
+          ),
+        ],
       ),
     );
   }

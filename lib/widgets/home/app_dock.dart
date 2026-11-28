@@ -37,32 +37,36 @@ class AppDock extends StatelessWidget {
   Widget build(BuildContext context) {
     final Category? category = this.category;
 
-    return GlassPanel(
-      borderRadius: 22,
-      child: SizedBox(
-        height: cardHeight + 36,
-        child: category == null || category.applications.isEmpty
-            ? Center(
-                child: Text(AppLocalizations.of(context)!.dockEmpty,
-                  style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 13)),
-              )
-            : ListView.builder(
-                scrollDirection: Axis.horizontal,
-                clipBehavior: Clip.none,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
-                itemCount: category.applications.length,
-                itemBuilder: (context, index) => Padding(
-                  key: Key(category.applications[index].packageName),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: AppCard(
-                    category: category,
-                    application: category.applications[index],
-                    autofocus: index == 0,
-                    onMove: (direction) => _onMove(context, category, direction, index),
-                    onMoveEnd: () => context.read<AppsService>().saveApplicationOrderInCategory(category),
+    return RepaintBoundary(
+      child: GlassPanel(
+        borderRadius: 22,
+        child: SizedBox(
+          height: cardHeight + 36,
+          child: category == null || category.applications.isEmpty
+              ? Center(
+                  child: Text(AppLocalizations.of(context)!.dockEmpty,
+                    style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 13)),
+                )
+              : ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+                  itemCount: category.applications.length,
+                  itemBuilder: (context, index) => Padding(
+                    key: Key(category.applications[index].packageName),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: RepaintBoundary(
+                      child: AppCard(
+                        category: category,
+                        application: category.applications[index],
+                        autofocus: index == 0,
+                        onMove: (direction) => _onMove(context, category, direction, index),
+                        onMoveEnd: () => context.read<AppsService>().saveApplicationOrderInCategory(category),
+                      ),
+                    ),
                   ),
                 ),
-              ),
+        ),
       ),
     );
   }

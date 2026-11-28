@@ -105,6 +105,13 @@ class _FLauncherState extends State<FLauncher> {
           .where((section) => section != dockCategory)
           .toList(growable: false);
 
+      final Widget heroPage = RepaintBoundary(
+        child: _heroPage(dockCategory, constraints.maxWidth),
+      );
+      final Widget sectionsPage = RepaintBoundary(
+        child: _sectionsPage(sections),
+      );
+
       return Stack(
         children: [
           const Positioned.fill(child: HeroBackdrop()),
@@ -130,21 +137,32 @@ class _FLauncherState extends State<FLauncher> {
               tween: Tween(end: _showingAllApps ? 1 : 0),
               duration: _pageTransitionDuration,
               curve: Curves.easeInOutCubic,
-              builder: (context, progress, child) => Transform.translate(
-                offset: Offset(0, -height * progress),
-                child: child,
-              ),
-              child: OverflowBox(
-                alignment: Alignment.topCenter,
-                minHeight: height * 2,
-                maxHeight: height * 2,
-                child: Column(
-                  children: [
-                    SizedBox(height: height, child: _heroPage(dockCategory, constraints.maxWidth)),
-                    SizedBox(height: height, child: _sectionsPage(sections)),
-                  ],
-                ),
-              ),
+              builder: (context, progress, _) {
+                final bool paintPage2 = _showingAllApps || progress > 0;
+                return Transform.translate(
+                  offset: Offset(0, -height * progress),
+                  child: OverflowBox(
+                    alignment: Alignment.topCenter,
+                    minHeight: height * 2,
+                    maxHeight: height * 2,
+                    child: Column(
+                      children: [
+                        SizedBox(height: height, child: heroPage),
+                        SizedBox(
+                          height: height,
+                          child: TickerMode(
+                            enabled: paintPage2,
+                            child: Opacity(
+                              opacity: paintPage2 ? 1.0 : 0.0,
+                              child: sectionsPage,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ],

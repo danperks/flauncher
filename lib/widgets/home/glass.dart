@@ -16,13 +16,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 const _activationKeys = [LogicalKeyboardKey.select, LogicalKeyboardKey.enter, LogicalKeyboardKey.gameButtonA];
 
+/// Zero-blur dark smoked-glass surface tuned for 60fps TV OpenGL compositing.
 class GlassPanel extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -38,17 +37,18 @@ class GlassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(borderRadius),
-    child: BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-      child: Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: Colors.black.withOpacity(0.38),
-          borderRadius: BorderRadius.circular(borderRadius),
-          border: Border.all(color: Colors.white.withOpacity(0.16), width: 1),
+    child: Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xB8141821), Color(0xCC0B0E14)],
         ),
-        child: child,
+        borderRadius: BorderRadius.circular(borderRadius),
+        border: Border.all(color: Colors.white.withOpacity(0.16), width: 1),
       ),
+      child: child,
     ),
   );
 }
@@ -97,16 +97,14 @@ class _FocusGlowState extends State<FocusGlow> {
       onTap: widget.onActivate,
       child: AnimatedScale(
         scale: _focused ? widget.focusedScale : 1.0,
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 120),
         curve: Curves.easeOutCubic,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
+        child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(widget.borderRadius),
-            boxShadow: [
-              if (_focused) BoxShadow(color: Colors.white.withOpacity(0.35), blurRadius: 18, spreadRadius: 1),
-            ],
+            boxShadow: _focused
+                ? [BoxShadow(color: Colors.white.withOpacity(0.32), blurRadius: 14, spreadRadius: 1)]
+                : null,
           ),
           child: widget.builder(context, _focused),
         ),

@@ -55,9 +55,10 @@ class HeroBackdrop extends StatelessWidget {
       }
     }
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 900),
           switchInCurve: Curves.easeOut,
@@ -109,6 +110,7 @@ class HeroBackdrop extends StatelessWidget {
           ),
         ),
       ],
+      ),
     );
   }
 }
@@ -141,11 +143,12 @@ class HeroDetails extends StatelessWidget {
             ? program.channelName
             : null;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AnimatedSwitcher(
+    return RepaintBoundary(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedSwitcher(
           duration: const Duration(milliseconds: 500),
           transitionBuilder: (child, animation) => FadeTransition(
             opacity: animation,
@@ -197,6 +200,7 @@ class HeroDetails extends StatelessWidget {
           ],
         ),
       ],
+      ),
     );
   }
 
@@ -378,10 +382,10 @@ class _WatchPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedContainer(
-    duration: const Duration(milliseconds: 180),
+    duration: const Duration(milliseconds: 120),
     padding: const EdgeInsets.fromLTRB(14, 8, 18, 8),
     decoration: BoxDecoration(
-      color: focused ? Colors.white : Colors.white.withOpacity(0.12),
+      color: focused ? Colors.white : const Color(0xB8141821),
       borderRadius: BorderRadius.circular(999),
       border: Border.all(color: Colors.white.withOpacity(focused ? 1 : 0.22)),
     ),

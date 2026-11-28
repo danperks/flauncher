@@ -18,12 +18,22 @@
 
 import 'package:flauncher/actions.dart';
 import 'package:flauncher/custom_traversal_policy.dart';
+import 'package:flauncher/flauncher.dart';
 import 'package:flauncher/flauncher_channel.dart';
+import 'package:flauncher/gradients.dart';
+import 'package:flauncher/models/app.dart';
+import 'package:flauncher/models/category.dart';
 import 'package:flauncher/models/now_playing_session.dart';
+import 'package:flauncher/models/tv_program.dart';
+import 'package:flauncher/providers/apps_service.dart';
+import 'package:flauncher/providers/launcher_state.dart';
+import 'package:flauncher/providers/marquee_service.dart';
 import 'package:flauncher/providers/network_service.dart';
 import 'package:flauncher/providers/now_playing_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
+import 'package:flauncher/providers/wallpaper_service.dart';
 import 'package:flauncher/widgets/home/app_dock.dart';
+import 'package:flauncher/widgets/home/apps_up_next_page.dart';
 import 'package:flauncher/widgets/home/camera_card.dart';
 import 'package:flauncher/widgets/home/glass.dart';
 import 'package:flauncher/widgets/home/glass_clock_card.dart';
@@ -268,14 +278,15 @@ void main() {
       // Advance clock by 20s and let periodic timer tick once
       now = now.add(const Duration(seconds: 20));
       await tester.pump(const Duration(seconds: 1));
-      await tester.pump(const Duration(milliseconds: 400));
-      final animatedBox = tester.widget<AnimatedFractionallySizedBox>(
+      final progressBox = tester.widget<FractionallySizedBox>(
         find.descendant(
           of: find.byKey(const Key("now-playing-progress")),
-          matching: find.byType(AnimatedFractionallySizedBox),
+          matching: find.byType(FractionallySizedBox),
         ),
       );
-      expect(animatedBox.widthFactor, closeTo(0.30, 0.01));
+      expect(progressBox.widthFactor, closeTo(0.30, 0.01));
+      expect(find.byType(AnimatedFractionallySizedBox), findsNothing);
+      expect(find.byType(BackdropFilter), findsNothing);
 
       // Trigger each D-pad focusable button (tap + keyboard Select activation)
       for (final keyName in [
@@ -603,5 +614,184 @@ void main() {
 
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets("D-pad Down from AppDock transitions to Page 2 and Back returns to Page 1", (tester) async {
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 2.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 0.25;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      SharedPreferencesStorePlatform.instance = InMemorySharedPreferencesStore.empty();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+      final settingsService = SettingsService(prefs);
+      await settingsService.setAppHighlightAnimationEnabled(false);
+
+      final dockApp = App(packageName: "com.dock.app", name: "Dock App", version: "1.0", hidden: false);
+      final page2App = App(packageName: "com.page2.app", name: "Page Two App", version: "1.0", hidden: false);
+      final dockCategory = Category.withApplications(
+        id: 1,
+        name: "Favorites",
+        order: 0,
+        applications: [dockApp],
+      );
+      final otherCategory = Category.withApplications(
+        id: 2,
+        name: "Applications",
+        order: 1,
+        applications: [page2App],
+      );
+
+      final appsService = _FakeAppsService(
+        dockCategory: dockCategory,
+        sections: [dockCategory, otherCategory],
+        apps: [dockApp, page2App],
+      );
+      final wallpaperService = _FakeWallpaperService();
+      final marqueeService = _FakeMarqueeService();
+      final networkService = NetworkService(_FakeFLauncherChannel());
+      final nowPlayingService = NowPlayingService(
+        channel: _FakeMediaSessionChannel(initialState: {"permitted": true, "session": null}),
+      );
+      addTearDown(nowPlayingService.dispose);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<WallpaperService>.value(value: wallpaperService),
+            ChangeNotifierProvider<AppsService>.value(value: appsService),
+            ChangeNotifierProvider<SettingsService>.value(value: settingsService),
+            ChangeNotifierProvider<MarqueeService>.value(value: marqueeService),
+            ChangeNotifierProvider<NetworkService>.value(value: networkService),
+            ChangeNotifierProvider<NowPlayingService>.value(value: nowPlayingService),
+            ChangeNotifierProvider(create: (_) => LauncherState()),
+          ],
+          child: Builder(
+            builder: (appContext) => MaterialApp(
+              actions: {
+                ...WidgetsApp.defaultActions,
+                DirectionalFocusIntent: SoundFeedbackDirectionalFocusAction(appContext),
+              },
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: const FLauncher(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Page 2 starts hidden (opacity 0) while on Page 1, and zero BackdropFilters exist
+      expect(find.byType(BackdropFilter), findsNothing);
+      final page2OpacityBefore = tester.widget<Opacity>(
+        find.ancestor(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
+      );
+      expect(page2OpacityBefore.opacity, 0.0);
+
+      // Dock app has autofocus on Page 1
+      final dockAppFinder = find.descendant(of: find.byType(AppDock), matching: find.byType(InkWell));
+      expect(Focus.of(tester.element(dockAppFinder.first)).hasFocus, isTrue);
+
+      // Pressing D-pad Down from AppDock must move focus into Page 2
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      final page2OpacityAfter = tester.widget<Opacity>(
+        find.ancestor(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
+      );
+      expect(page2OpacityAfter.opacity, 1.0);
+      final page2FocusElement = tester.element(
+        find.descendant(of: find.byType(AppsUpNextPage), matching: find.byType(InkWell)).first,
+      );
+      expect(Focus.of(page2FocusElement).hasFocus, isTrue);
+
+      // Pressing Escape/Back returns to Page 1 and hides Page 2 again once settled
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      final page2OpacityReturned = tester.widget<Opacity>(
+        find.ancestor(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
+      );
+      expect(page2OpacityReturned.opacity, 0.0);
+      expect(tester.takeException(), isNull);
+    });
   });
+}
+
+class _FakeAppsService extends ChangeNotifier implements AppsService {
+  final Category? _dockCategory;
+  final List<LauncherSection> _sections;
+  final List<App> _apps;
+
+  _FakeAppsService({
+    required Category? dockCategory,
+    required List<LauncherSection> sections,
+    required List<App> apps,
+  })  : _dockCategory = dockCategory,
+        _sections = sections,
+        _apps = apps;
+
+  @override
+  bool get initialized => true;
+
+  @override
+  Category? get dockCategory => _dockCategory;
+
+  @override
+  List<LauncherSection> get launcherSections => _sections;
+
+  @override
+  List<App> get applications => _apps;
+
+  @override
+  Future<Uint8List> getAppBanner(String packageName) async => Uint8List.fromList(kTransparentImage);
+
+  @override
+  Future<Uint8List> getAppIcon(String packageName) async => Uint8List.fromList(kTransparentImage);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeWallpaperService extends ChangeNotifier implements WallpaperService {
+  @override
+  ImageProvider? get wallpaper => null;
+
+  @override
+  FLauncherGradient get gradient => FLauncherGradients.greatWhale;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeMarqueeService extends ChangeNotifier implements MarqueeService {
+  @override
+  bool get enabled => true;
+
+  @override
+  bool get hasPermission => true;
+
+  @override
+  TvProgram? get current => null;
+
+  @override
+  List<TvProgram> get items => const [];
+
+  @override
+  int get currentIndex => 0;
+
+  @override
+  Map<String, List<TvProgram>> get appFeeds => const {};
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

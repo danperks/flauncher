@@ -38,29 +38,31 @@ class NowPlayingCard extends StatelessWidget {
   const NowPlayingCard({super.key, this.clock});
 
   @override
-  Widget build(BuildContext context) => Selector<NowPlayingService, NowPlayingSession?>(
-        selector: (_, service) => service.hasSession ? service.session : null,
-        builder: (context, session, _) => AnimatedSize(
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topRight,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child: session == null
-                ? const SizedBox.shrink(key: ValueKey("now-playing-empty"))
-                : _NowPlayingGlassBody(
-                    key: const ValueKey("now-playing-active"),
-                    session: session,
-                    clock: clock ?? DateTime.now,
-                  ),
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: Selector<NowPlayingService, NowPlayingSession?>(
+          selector: (_, service) => service.hasSession ? service.session : null,
+          builder: (context, session, _) => AnimatedSize(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topRight,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: session == null
+                  ? const SizedBox.shrink(key: ValueKey("now-playing-empty"))
+                  : _NowPlayingGlassBody(
+                      key: const ValueKey("now-playing-active"),
+                      session: session,
+                      clock: clock ?? DateTime.now,
+                    ),
+            ),
           ),
         ),
       );
 }
 
-class _NowPlayingGlassBody extends StatefulWidget {
+class _NowPlayingGlassBody extends StatelessWidget {
   final NowPlayingSession session;
   final DateTime Function() clock;
 
@@ -71,50 +73,8 @@ class _NowPlayingGlassBody extends StatefulWidget {
   });
 
   @override
-  State<_NowPlayingGlassBody> createState() => _NowPlayingGlassBodyState();
-}
-
-class _NowPlayingGlassBodyState extends State<_NowPlayingGlassBody> {
-  Timer? _progressTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _syncTimer();
-  }
-
-  @override
-  void didUpdateWidget(covariant _NowPlayingGlassBody oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncTimer();
-  }
-
-  void _syncTimer() {
-    final bool shouldTick = widget.session.isPlaying && widget.session.durationMs > 0;
-    if (shouldTick && _progressTimer == null) {
-      _progressTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) {
-          setState(() {});
-        }
-      });
-    } else if (!shouldTick && _progressTimer != null) {
-      _progressTimer?.cancel();
-      _progressTimer = null;
-    }
-  }
-
-  @override
-  void dispose() {
-    _progressTimer?.cancel();
-    _progressTimer = null;
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final NowPlayingSession session = widget.session;
     final NowPlayingService service = context.read<NowPlayingService>();
-    final double progress = session.progressAt(widget.clock());
     final String subtitle = session.subtitle;
 
     return SizedBox(
@@ -183,7 +143,7 @@ class _NowPlayingGlassBodyState extends State<_NowPlayingGlassBody> {
                     ),
                   ],
                   const SizedBox(height: 7),
-                  _ProgressBar(progress: progress),
+                  _LiveProgressBar(session: session, clock: clock),
                   const SizedBox(height: 5),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -294,13 +254,57 @@ class _AlbumArtwork extends StatelessWidget {
       );
 }
 
-class _ProgressBar extends StatelessWidget {
-  final double progress;
+class _LiveProgressBar extends StatefulWidget {
+  final NowPlayingSession session;
+  final DateTime Function() clock;
 
-  const _ProgressBar({required this.progress});
+  const _LiveProgressBar({required this.session, required this.clock});
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
+  State<_LiveProgressBar> createState() => _LiveProgressBarState();
+}
+
+class _LiveProgressBarState extends State<_LiveProgressBar> {
+  Timer? _progressTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiveProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    final bool shouldTick = widget.session.isPlaying && widget.session.durationMs > 0;
+    if (shouldTick && _progressTimer == null) {
+      _progressTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) {
+          setState(() {});
+        }
+      });
+    } else if (!shouldTick && _progressTimer != null) {
+      _progressTimer?.cancel();
+      _progressTimer = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _progressTimer?.cancel();
+    _progressTimer = null;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double progress = widget.session.progressAt(widget.clock()).clamp(0.0, 1.0);
+    return RepaintBoundary(
+      child: ClipRRect(
         borderRadius: BorderRadius.circular(999),
         child: Container(
           key: const Key("now-playing-progress"),
@@ -308,10 +312,8 @@ class _ProgressBar extends StatelessWidget {
           width: double.infinity,
           color: Colors.white.withOpacity(0.20),
           alignment: Alignment.centerLeft,
-          child: AnimatedFractionallySizedBox(
-            duration: const Duration(milliseconds: 350),
-            curve: Curves.easeOut,
-            widthFactor: progress.clamp(0.0, 1.0),
+          child: FractionallySizedBox(
+            widthFactor: progress,
             child: Container(
               decoration: BoxDecoration(
                 color: Colors.white.withOpacity(0.92),
@@ -320,7 +322,9 @@ class _ProgressBar extends StatelessWidget {
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _ControlButton extends StatelessWidget {
@@ -346,7 +350,7 @@ class _ControlButton extends StatelessWidget {
           focusedScale: 1.15,
           onActivate: onActivate,
           builder: (context, focused) => AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
+            duration: const Duration(milliseconds: 120),
             height: 24,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             alignment: Alignment.center,
