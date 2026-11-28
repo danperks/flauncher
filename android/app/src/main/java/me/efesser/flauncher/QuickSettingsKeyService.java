@@ -39,9 +39,9 @@ import java.util.Set;
  * native top-right Quick Settings panel (DashboardHandler), keeps FLauncher as
  * the Home screen by intercepting KEYCODE_HOME and redirecting stock Google TV
  * Launcher HomeActivity transitions back to FLauncher, and remaps the TV
- * shortcut key (KEYCODE_MACRO_1 / KEYCODE_TV) to toggle an interactive
- * dual-feed PiP overlay (Camera + Doorbell) with Up/Down selection, Back
- * dismiss, and OK full-screen launch.
+ * shortcut key (TCL shortcut 4001 / KEYCODE_GUIDE / KEYCODE_MACRO_1 /
+ * KEYCODE_TV) to toggle an interactive dual-feed PiP overlay (Camera + Doorbell)
+ * with Up/Down selection, Back dismiss, and OK full-screen launch.
  *
  * Also hosts the floating PiP overlay controller, its local LAN HTTP trigger
  * server (port 8765), and ADB broadcast receiver.
@@ -51,6 +51,17 @@ public class QuickSettingsKeyService extends AccessibilityService {
     public static final String ACTION_SHOW_DOORBELL_PIP = "me.efesser.flauncher.SHOW_DOORBELL_PIP";
     public static final String ACTION_DISMISS_DOORBELL_PIP = "me.efesser.flauncher.DISMISS_DOORBELL_PIP";
     private static final int DOORBELL_HTTP_PORT = 8765;
+
+    /**
+     * TCL vendor keycode for the physical TV/EPG shortcut button from
+     * {@code shortcutkey.tkl} ({@code TCL_EPG}: HID usage {@code 0x000c005b} /
+     * scanCode 240 over Bluetooth, scanCode 365 over IR). Intercepted directly
+     * in {@link #onKeyEvent(KeyEvent)} so {@code AccessibilityInputFilter}
+     * swallows the press before {@code InputDispatcher},
+     * {@code TclShortCutKeyManager}, {@code GlobalKeyService}, or
+     * {@code MagicAppSelectionActivity} ever see it.
+     */
+    static final int KEYCODE_TCL_SHORTCUT = 4001;
 
     private static final String LAUNCHERX_PACKAGE = "com.google.android.apps.tv.launcherx";
     private static final String LAUNCHERX_HOME_ACTIVITY =
@@ -208,8 +219,10 @@ public class QuickSettingsKeyService extends AccessibilityService {
                 || keyCode == KeyEvent.KEYCODE_NOTIFICATION;
     }
 
-    private static boolean isTvShortcutKey(int keyCode) {
-        return keyCode == KeyEvent.KEYCODE_MACRO_1
+    static boolean isTvShortcutKey(int keyCode) {
+        return keyCode == KEYCODE_TCL_SHORTCUT
+                || keyCode == KeyEvent.KEYCODE_GUIDE
+                || keyCode == KeyEvent.KEYCODE_MACRO_1
                 || keyCode == KeyEvent.KEYCODE_TV;
     }
 
@@ -253,13 +266,16 @@ public class QuickSettingsKeyService extends AccessibilityService {
             return;
         }
 
+        // Safety fallback only: TV/EPG shortcut keys (4001, KEYCODE_GUIDE,
+        // KEYCODE_MACRO_1, KEYCODE_TV) are intercepted directly in onKeyEvent()
+        // before TclShortCutKeyManager or launcherx can start MagicAppSelectionActivity.
         if (isMagicButtonActivity(cls)) {
             long now = SystemClock.uptimeMillis();
             if (now - lastMagicButtonUptimeMs < MAGIC_BUTTON_DEBOUNCE_MS) {
                 return;
             }
             lastMagicButtonUptimeMs = now;
-            Log.i(TAG, "Intercepting Google TV MagicButton UI (" + cls + ") -> dual PiP");
+            Log.i(TAG, "Fallback: intercepting Google TV MagicButton UI (" + cls + ") -> dual PiP");
             performGlobalAction(GLOBAL_ACTION_BACK);
             if (doorbellPipController != null) {
                 doorbellPipController.showDualPip(DoorbellPipController.DEFAULT_DUAL_PIP_DURATION_SECONDS);
@@ -291,12 +307,12 @@ public class QuickSettingsKeyService extends AccessibilityService {
         if (event == null) {
             return false;
         }
+        return handleKeyEvent(event.getKeyCode(), event.getAction(), event.getRepeatCount());
+    }
 
-        int keyCode = event.getKeyCode();
-        int action = event.getAction();
-
+    boolean handleKeyEvent(int keyCode, int action, int repeatCount) {
         if (isQuickSettingsKey(keyCode)) {
-            if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
                 Log.i(TAG, "Toggling Google TV Quick Settings for keyCode=" + keyCode);
                 toggleGoogleQuickSettings();
             }
@@ -304,7 +320,7 @@ public class QuickSettingsKeyService extends AccessibilityService {
         }
 
         if (keyCode == KeyEvent.KEYCODE_HOME) {
-            if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
                 Log.i(TAG, "Intercepting KEYCODE_HOME -> FLauncher MainActivity");
                 launchFLauncherHome();
             }
@@ -314,7 +330,7 @@ public class QuickSettingsKeyService extends AccessibilityService {
         if (isTvShortcutKey(keyCode)) {
             if (action == KeyEvent.ACTION_DOWN) {
                 consumedKeys.add(keyCode);
-                if (event.getRepeatCount() == 0) {
+                if (repeatCount == 0) {
                     handleTvButtonToggle(keyCode);
                 }
             } else if (action == KeyEvent.ACTION_UP) {
@@ -328,14 +344,14 @@ public class QuickSettingsKeyService extends AccessibilityService {
         if (action == KeyEvent.ACTION_UP && consumedKeys.remove(keyCode)) {
             return true;
         }
-        if (action == KeyEvent.ACTION_DOWN && consumedKeys.contains(keyCode) && event.getRepeatCount() > 0) {
+        if (action == KeyEvent.ACTION_DOWN && consumedKeys.contains(keyCode) && repeatCount > 0) {
             return true;
         }
 
         if (doorbellPipController != null && doorbellPipController.isShowing() && isPipNavKey(keyCode)) {
             if (action == KeyEvent.ACTION_DOWN) {
                 consumedKeys.add(keyCode);
-                if (event.getRepeatCount() == 0) {
+                if (repeatCount == 0) {
                     handlePipNavKey(keyCode);
                 }
                 return true;
@@ -345,7 +361,7 @@ public class QuickSettingsKeyService extends AccessibilityService {
         return false;
     }
 
-    private void handleTvButtonToggle(int keyCode) {
+    void handleTvButtonToggle(int keyCode) {
         if (FullScreenCameraActivity.isOpen()) {
             Log.i(TAG, "TV key (" + keyCode + ") closing FullScreenCameraActivity");
             FullScreenCameraActivity.closeIfOpen();
