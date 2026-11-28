@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'package:flauncher/actions.dart';
+import 'package:flauncher/custom_traversal_policy.dart';
 import 'package:flauncher/flauncher_channel.dart';
 import 'package:flauncher/models/now_playing_session.dart';
 import 'package:flauncher/providers/network_service.dart';
@@ -23,6 +25,7 @@ import 'package:flauncher/providers/now_playing_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/widgets/home/app_dock.dart';
 import 'package:flauncher/widgets/home/camera_card.dart';
+import 'package:flauncher/widgets/home/glass.dart';
 import 'package:flauncher/widgets/home/glass_clock_card.dart';
 import 'package:flauncher/widgets/home/now_playing_card.dart';
 import 'package:flauncher/widgets/home/service_badge_icon.dart';
@@ -392,6 +395,213 @@ void main() {
       expect(nowPlayingRect.top, greaterThanOrEqualTo(clockRect.bottom));
       expect(cameraRect.top, greaterThanOrEqualTo(nowPlayingRect.bottom));
       expect(dockRect.top, greaterThan(cameraRect.bottom + 12));
+    });
+  });
+
+  group("Page 1 D-pad traversal (RowByRowTraversalPolicy)", () {
+    test("safeNodeRect returns null for detached FocusNode without throwing", () {
+      final detached = FocusNode();
+      addTearDown(detached.dispose);
+      expect(safeNodeRect(detached), isNull);
+    });
+
+    testWidgets("navigates off Settings icon (Down and Left), across Now Playing controls, Camera, Hero, and Dock without exceptions", (tester) async {
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferencesStorePlatform.instance = InMemorySharedPreferencesStore.empty();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+      final settingsService = SettingsService(prefs);
+      await settingsService.setCameraUrl("rtsp://example.local:8554/stream");
+
+      final networkService = NetworkService(_FakeFLauncherChannel());
+      final mediaChannel = _FakeMediaSessionChannel(initialState: {
+        "permitted": true,
+        "session": {
+          "packageName": "com.spotify.tv.android",
+          "appName": "Spotify",
+          "title": "Innocent Smile",
+          "artist": "Skepta",
+          "album": "The Fork and Knife",
+          "durationMs": 200000,
+          "positionMs": 50000,
+          "speed": 1.0,
+          "isPlaying": false,
+        },
+      });
+      final nowPlayingService = NowPlayingService(channel: mediaChannel);
+      addTearDown(nowPlayingService.dispose);
+
+      final heroFocus = FocusNode(debugLabel: "hero");
+      final settingsFocus = FocusNode(debugLabel: "settings");
+      final cameraFocus = FocusNode(debugLabel: "camera");
+      final dockLeftFocus = FocusNode(debugLabel: "dock-left");
+      final dockRightFocus = FocusNode(debugLabel: "dock-right");
+      addTearDown(heroFocus.dispose);
+      addTearDown(settingsFocus.dispose);
+      addTearDown(cameraFocus.dispose);
+      addTearDown(dockLeftFocus.dispose);
+      addTearDown(dockRightFocus.dispose);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SettingsService>.value(value: settingsService),
+            ChangeNotifierProvider<NetworkService>.value(value: networkService),
+            ChangeNotifierProvider<NowPlayingService>.value(value: nowPlayingService),
+          ],
+          child: Builder(
+            builder: (appContext) => MaterialApp(
+              actions: {
+                ...WidgetsApp.defaultActions,
+                DirectionalFocusIntent: SoundFeedbackDirectionalFocusAction(appContext),
+              },
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: FocusTraversalGroup(
+                  policy: RowByRowTraversalPolicy(),
+                  child: Stack(
+                    children: [
+                      // Zero-size / collapsed focusable descendant to ensure traversal never throws
+                      const Positioned(
+                        left: 0,
+                        top: 0,
+                        child: SizedBox.shrink(child: Focus(child: SizedBox.shrink())),
+                      ),
+                      Positioned(
+                        left: 48,
+                        top: 175,
+                        child: FocusGlow(
+                          focusNode: heroFocus,
+                          onActivate: () {},
+                          builder: (_, __) => const SizedBox(width: 170, height: 40),
+                        ),
+                      ),
+                      Positioned(
+                        top: 20,
+                        right: 28,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GlassClockCard(settingsFocusNode: settingsFocus),
+                            const Padding(
+                              padding: EdgeInsets.only(top: 10),
+                              child: NowPlayingCard(),
+                            ),
+                            const SizedBox(height: 10),
+                            CameraCard(focusNode: cameraFocus, paused: false, compact: true),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        left: 48,
+                        bottom: 40,
+                        child: FocusGlow(
+                          focusNode: dockLeftFocus,
+                          onActivate: () {},
+                          builder: (_, __) => const SizedBox(width: 96, height: 54),
+                        ),
+                      ),
+                      Positioned(
+                        right: 48,
+                        bottom: 40,
+                        child: FocusGlow(
+                          focusNode: dockRightFocus,
+                          onActivate: () {},
+                          builder: (_, __) => const SizedBox(width: 96, height: 54),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      FocusNode controlFocus(String keyName) => Focus.of(
+            tester.element(find.descendant(of: find.byKey(Key(keyName)), matching: find.byType(Icon))),
+          );
+
+      // Start on top-right Settings icon
+      settingsFocus.requestFocus();
+      await tester.pump();
+      expect(settingsFocus.hasFocus, isTrue);
+
+      // Pressing Up/Right at top-right edge must not throw or crash
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(settingsFocus.hasFocus, isTrue);
+
+      // Left from Settings -> Hero button
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(heroFocus.hasFocus, isTrue);
+
+      // Right from Hero -> Now Playing Previous button
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(controlFocus("now-playing-prev").hasFocus, isTrue);
+
+      // Right across all 4 Now Playing controls
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(controlFocus("now-playing-play-pause").hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(controlFocus("now-playing-next").hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(controlFocus("now-playing-open").hasFocus, isTrue);
+
+      // Up from Now Playing -> back to Settings icon
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(settingsFocus.hasFocus, isTrue);
+
+      // Down from Settings -> Now Playing Open button
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(controlFocus("now-playing-open").hasFocus, isTrue);
+
+      // Down from Now Playing -> Camera card
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(cameraFocus.hasFocus, isTrue);
+
+      // Left from Camera card -> Hero button
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      expect(heroFocus.hasFocus, isTrue);
+
+      // Down from Hero -> left Dock item
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(dockLeftFocus.hasFocus, isTrue);
+
+      // Right to right Dock item, Up -> Camera card
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(dockRightFocus.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pump();
+      expect(cameraFocus.hasFocus, isTrue);
+
+      expect(tester.takeException(), isNull);
     });
   });
 }

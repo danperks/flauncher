@@ -32,6 +32,9 @@ class SoundFeedbackDirectionalFocusAction extends DirectionalFocusAction {
   void invoke(DirectionalFocusIntent intent) {
     super.invoke(intent);
 
+    if (!context.mounted || context.findRenderObject() == null) {
+      return;
+    }
     SettingsService settingsService = context.read<SettingsService>();
     if (settingsService.appKeyClickEnabled) {
       Feedback.forTap(context);
@@ -41,8 +44,11 @@ class SoundFeedbackDirectionalFocusAction extends DirectionalFocusAction {
   }
 
   /// copied from Feedback.forTap, omitting playing a sound
-  static void silentForTap(BuildContext context) async {
-    context.findRenderObject()!.sendSemanticsEvent(const TapSemanticEvent());
+  static void silentForTap(BuildContext context) {
+    if (!context.mounted) {
+      return;
+    }
+    context.findRenderObject()?.sendSemanticsEvent(const TapSemanticEvent());
   }
 }
 
