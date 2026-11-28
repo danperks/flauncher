@@ -80,6 +80,27 @@ void main() async {
     expect(settingsService.showCameraWidget, false);
   });
 
+  test("doorbell settings defaults and updates", () async {
+    final settingsService = SettingsService(sharedPreferences);
+    expect(settingsService.doorbellUrl, "");
+    expect(settingsService.doorbellLabel, SettingsService.defaultDoorbellLabel);
+
+    await settingsService.setDoorbellUrl("  rtsp://example.local:8554/doorbell  ");
+    expect(settingsService.doorbellUrl, "rtsp://example.local:8554/doorbell");
+    expect(sharedPreferences.getString("doorbell_url"), "rtsp://example.local:8554/doorbell");
+
+    await settingsService.setDoorbellLabel("  Porch Bell  ");
+    expect(settingsService.doorbellLabel, "Porch Bell");
+    expect(sharedPreferences.getString("doorbell_label"), "Porch Bell");
+
+    await settingsService.setDoorbellLabel("   ");
+    expect(settingsService.doorbellLabel, SettingsService.defaultDoorbellLabel);
+
+    // Camera settings remain unaffected by doorbell updates.
+    expect(settingsService.cameraUrl, "");
+    expect(settingsService.cameraLabel, SettingsService.defaultCameraLabel);
+  });
+
   test("setGradientUuid", () async {
     final sharedPreferences = await SharedPreferences.getInstance();
     final settingsService = SettingsService(sharedPreferences);

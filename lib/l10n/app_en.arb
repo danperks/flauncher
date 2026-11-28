@@ -134,5 +134,7 @@
     "cameraConnecting": "Connecting...",
     "cameraReconnecting": "Reconnecting...",
     "cameraCloseHint": "Press Back or Select to close",
+    "doorbellLabel": "Doorbell label",
+    "doorbellStreamUrl": "Doorbell RTSP stream URL",
     "clear": "Clear"
 }

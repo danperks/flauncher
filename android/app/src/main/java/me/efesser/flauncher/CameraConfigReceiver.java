@@ -24,10 +24,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 
 /**
- * Allows configuring the live camera widget via ADB without typing URLs on a TV remote, e.g.:
+ * Allows configuring the live camera and doorbell streams via ADB without typing URLs on a TV remote, e.g.:
  * adb shell am broadcast -a me.efesser.flauncher.SET_CAMERA \
  *   -n me.efesser.flauncher/.CameraConfigReceiver \
- *   --es url "rtsp://..." --es label "Front Door" --ez enabled true
+ *   --es url "rtsp://..." --es label "Front Door" --ez enabled true \
+ *   --es doorbell_url "rtsp://..." --es doorbell_label "Doorbell"
  */
 public class CameraConfigReceiver extends BroadcastReceiver {
     public static final String ACTION_SET_CAMERA = "me.efesser.flauncher.SET_CAMERA";
@@ -35,6 +36,8 @@ public class CameraConfigReceiver extends BroadcastReceiver {
     private static final String KEY_URL = "flutter.camera_url";
     private static final String KEY_LABEL = "flutter.camera_label";
     private static final String KEY_ENABLED = "flutter.camera_enabled";
+    private static final String KEY_DOORBELL_URL = "flutter.doorbell_url";
+    private static final String KEY_DOORBELL_LABEL = "flutter.doorbell_label";
 
     public interface OnCameraConfigChangedListener {
         void onCameraConfigChanged();
@@ -82,6 +85,20 @@ public class CameraConfigReceiver extends BroadcastReceiver {
             }
             editor.putBoolean(KEY_ENABLED, enabled);
             changed = true;
+        }
+
+        if (intent.hasExtra("doorbell_url")) {
+            String doorbellUrl = intent.getStringExtra("doorbell_url");
+            editor.putString(KEY_DOORBELL_URL, doorbellUrl != null ? doorbellUrl.trim() : "");
+            changed = true;
+        }
+
+        if (intent.hasExtra("doorbell_label")) {
+            String doorbellLabel = intent.getStringExtra("doorbell_label");
+            if (doorbellLabel != null) {
+                editor.putString(KEY_DOORBELL_LABEL, doorbellLabel.trim());
+                changed = true;
+            }
         }
 
         if (changed) {

@@ -38,11 +38,14 @@ const _marqueeEnabledSources = "marquee_enabled_sources";
 const _cameraEnabled = "camera_enabled";
 const _cameraUrl = "camera_url";
 const _cameraLabel = "camera_label";
+const _doorbellUrl = "doorbell_url";
+const _doorbellLabel = "doorbell_label";
 
 class SettingsService extends ChangeNotifier {
   static final defaultDateFormat = "EEEE d";
   static final defaultTimeFormat = "H:mm";
   static const defaultCameraLabel = "Front Door";
+  static const defaultDoorbellLabel = "Doorbell";
   final SharedPreferences _sharedPreferences;
 
 
@@ -76,6 +79,16 @@ class SettingsService extends ChangeNotifier {
     final String? value = _sharedPreferences.getString(_cameraLabel);
     if (value == null || value.trim().isEmpty) {
       return defaultCameraLabel;
+    }
+    return value.trim();
+  }
+
+  String get doorbellUrl => _sharedPreferences.getString(_doorbellUrl) ?? "";
+
+  String get doorbellLabel {
+    final String? value = _sharedPreferences.getString(_doorbellLabel);
+    if (value == null || value.trim().isEmpty) {
+      return defaultDoorbellLabel;
     }
     return value.trim();
   }
@@ -162,6 +175,16 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setCameraLabel(String label) async {
     await _sharedPreferences.setString(_cameraLabel, label.trim());
+    notifyListeners();
+  }
+
+  Future<void> setDoorbellUrl(String url) async {
+    await _sharedPreferences.setString(_doorbellUrl, url.trim());
+    notifyListeners();
+  }
+
+  Future<void> setDoorbellLabel(String label) async {
+    await _sharedPreferences.setString(_doorbellLabel, label.trim());
     notifyListeners();
   }
 

@@ -32,6 +32,7 @@ class CameraPanelPage extends StatelessWidget {
     final AppLocalizations localizations = AppLocalizations.of(context)!;
     final SettingsService settingsService = context.watch<SettingsService>();
     final String maskedUrl = maskCameraUrl(settingsService.cameraUrl);
+    final String maskedDoorbellUrl = maskCameraUrl(settingsService.doorbellUrl);
 
     return Column(
       children: [
@@ -96,6 +97,53 @@ class CameraPanelPage extends StatelessWidget {
                     ],
                   ),
                 ),
+                const Divider(),
+                TextButton(
+                  onPressed: () => _editDoorbellLabel(context, settingsService),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.doorbell_outlined),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(localizations.doorbellLabel, style: Theme.of(context).textTheme.bodyMedium),
+                            Text(
+                              settingsService.doorbellLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _editDoorbellUrl(context, settingsService),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.link),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(localizations.doorbellStreamUrl, style: Theme.of(context).textTheme.bodyMedium),
+                            Text(
+                              maskedDoorbellUrl.isEmpty ? localizations.cameraNotConfigured : maskedDoorbellUrl,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -132,6 +180,37 @@ class CameraPanelPage extends StatelessWidget {
     );
     if (updated != null) {
       await settingsService.setCameraUrl(updated);
+    }
+  }
+
+  Future<void> _editDoorbellLabel(BuildContext context, SettingsService settingsService) async {
+    final AppLocalizations localizations = AppLocalizations.of(context)!;
+    final String? updated = await showDialog<String>(
+      context: context,
+      builder: (_) => _TextValueDialog(
+        title: localizations.doorbellLabel,
+        initialValue: settingsService.doorbellLabel,
+        hintText: SettingsService.defaultDoorbellLabel,
+      ),
+    );
+    if (updated != null) {
+      await settingsService.setDoorbellLabel(updated);
+    }
+  }
+
+  Future<void> _editDoorbellUrl(BuildContext context, SettingsService settingsService) async {
+    final AppLocalizations localizations = AppLocalizations.of(context)!;
+    final String? updated = await showDialog<String>(
+      context: context,
+      builder: (_) => _TextValueDialog(
+        title: localizations.doorbellStreamUrl,
+        initialValue: settingsService.doorbellUrl,
+        hintText: localizations.cameraUrlPlaceholder,
+        allowClear: true,
+      ),
+    );
+    if (updated != null) {
+      await settingsService.setDoorbellUrl(updated);
     }
   }
 }

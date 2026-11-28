@@ -48,8 +48,10 @@ class DoorbellHttpServer {
 
     interface Callback {
         boolean isCameraConfigured();
+        boolean isDoorbellConfigured();
         boolean isShowing();
         void onShow(@NonNull String label, int durationSeconds);
+        void onShowDualPip(int durationSeconds);
         void onDismiss();
     }
 
@@ -163,7 +165,17 @@ class DoorbellHttpServer {
 
             if ("GET".equals(method) && "/health".equals(path)) {
                 String body = "{\"ok\":true,\"cameraConfigured\":" + callback.isCameraConfigured()
+                        + ",\"doorbellConfigured\":" + callback.isDoorbellConfigured()
                         + ",\"showing\":" + callback.isShowing() + "}";
+                writeJsonResponse(s.getOutputStream(), 200, "OK", body);
+                return;
+            }
+
+            if (("POST".equals(method) || "GET".equals(method)) && "/pip".equals(path)) {
+                Map<String, String> params = parseQueryParams(query);
+                int seconds = parseSeconds(params.get("seconds"), DoorbellPipController.DEFAULT_DUAL_PIP_DURATION_SECONDS);
+                callback.onShowDualPip(seconds);
+                String body = "{\"ok\":true,\"action\":\"pip\",\"seconds\":" + seconds + "}";
                 writeJsonResponse(s.getOutputStream(), 200, "OK", body);
                 return;
             }
@@ -171,8 +183,8 @@ class DoorbellHttpServer {
             if (("POST".equals(method) || "GET".equals(method)) && "/doorbell".equals(path)) {
                 Map<String, String> params = parseQueryParams(query);
                 int seconds = parseSeconds(params.get("seconds"));
-                String label = DoorbellPipController.sanitizeLabel(params.get("label"));
-                callback.onShow(label, seconds);
+                String label = params.get("label");
+                callback.onShow(label != null ? label : "", seconds);
                 String body = "{\"ok\":true,\"action\":\"show\",\"seconds\":" + seconds + "}";
                 writeJsonResponse(s.getOutputStream(), 200, "OK", body);
                 return;
@@ -191,14 +203,18 @@ class DoorbellHttpServer {
     }
 
     static int parseSeconds(String rawSeconds) {
+        return parseSeconds(rawSeconds, DoorbellPipController.DEFAULT_DURATION_SECONDS);
+    }
+
+    static int parseSeconds(String rawSeconds, int defaultSeconds) {
         if (rawSeconds == null || rawSeconds.trim().isEmpty()) {
-            return DoorbellPipController.DEFAULT_DURATION_SECONDS;
+            return defaultSeconds;
         }
         try {
             int parsed = Integer.parseInt(rawSeconds.trim());
             return DoorbellPipController.clampDurationSeconds(parsed);
         } catch (NumberFormatException ignored) {
-            return DoorbellPipController.DEFAULT_DURATION_SECONDS;
+            return defaultSeconds;
         }
     }
 

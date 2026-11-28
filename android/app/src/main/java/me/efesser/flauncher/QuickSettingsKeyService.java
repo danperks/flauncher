@@ -30,15 +30,21 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
 /**
  * Intercepts hardware remote Settings/Notification keys to toggle Google TV's
- * native top-right Quick Settings panel (DashboardHandler) while keeping
- * FLauncher as the Home screen by intercepting KEYCODE_HOME and redirecting
- * stock Google TV Launcher HomeActivity transitions back to FLauncher.
+ * native top-right Quick Settings panel (DashboardHandler), keeps FLauncher as
+ * the Home screen by intercepting KEYCODE_HOME and redirecting stock Google TV
+ * Launcher HomeActivity transitions back to FLauncher, and remaps the TV
+ * shortcut key (KEYCODE_MACRO_1 / KEYCODE_TV) to toggle an interactive
+ * dual-feed PiP overlay (Camera + Doorbell) with Up/Down selection, Back
+ * dismiss, and OK full-screen launch.
  *
- * Also hosts the floating Doorbell PiP overlay controller, its local LAN HTTP
- * trigger server (port 8765), and ADB broadcast receiver so live doorbell
- * feeds can appear over any foreground TV app and be dismissed with Back.
+ * Also hosts the floating PiP overlay controller, its local LAN HTTP trigger
+ * server (port 8765), and ADB broadcast receiver.
  */
 public class QuickSettingsKeyService extends AccessibilityService {
     private static final String TAG = "QuickSettingsKeyService";
@@ -55,10 +61,12 @@ public class QuickSettingsKeyService extends AccessibilityService {
             "com.google.android.apps.tv.launcherx.dashboard.DashboardHandler";
     private static final String SYSTEM_UI_PACKAGE = "com.android.systemui";
     private static final long HOME_REDIRECT_DEBOUNCE_MS = 300L;
+    private static final long MAGIC_BUTTON_DEBOUNCE_MS = 500L;
 
     private long lastHomeRedirectUptimeMs = 0L;
+    private long lastMagicButtonUptimeMs = 0L;
     private volatile boolean dashboardVisible = false;
-    private boolean consumingBackForPip = false;
+    private final Set<Integer> consumedKeys = new HashSet<>();
 
     private DoorbellPipController doorbellPipController;
     private DoorbellHttpServer doorbellHttpServer;
@@ -111,6 +119,11 @@ public class QuickSettingsKeyService extends AccessibilityService {
                 }
 
                 @Override
+                public boolean isDoorbellConfigured() {
+                    return doorbellPipController != null && doorbellPipController.isDoorbellConfigured();
+                }
+
+                @Override
                 public boolean isShowing() {
                     return doorbellPipController != null && doorbellPipController.isShowing();
                 }
@@ -119,6 +132,13 @@ public class QuickSettingsKeyService extends AccessibilityService {
                 public void onShow(String label, int durationSeconds) {
                     if (doorbellPipController != null) {
                         doorbellPipController.show(label, durationSeconds);
+                    }
+                }
+
+                @Override
+                public void onShowDualPip(int durationSeconds) {
+                    if (doorbellPipController != null) {
+                        doorbellPipController.showDualPip(durationSeconds);
                     }
                 }
 
@@ -166,7 +186,7 @@ public class QuickSettingsKeyService extends AccessibilityService {
     }
 
     private void teardownDoorbellComponents() {
-        consumingBackForPip = false;
+        consumedKeys.clear();
         if (doorbellReceiverRegistered) {
             try {
                 unregisterReceiver(doorbellReceiver);
@@ -188,9 +208,29 @@ public class QuickSettingsKeyService extends AccessibilityService {
                 || keyCode == KeyEvent.KEYCODE_NOTIFICATION;
     }
 
+    private static boolean isTvShortcutKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_MACRO_1
+                || keyCode == KeyEvent.KEYCODE_TV;
+    }
+
+    private static boolean isPipNavKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_DPAD_UP
+                || keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                || keyCode == KeyEvent.KEYCODE_BACK
+                || keyCode == KeyEvent.KEYCODE_ESCAPE
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || keyCode == KeyEvent.KEYCODE_BUTTON_A;
+    }
+
     private static boolean isLauncherXHomeActivity(CharSequence cls) {
         return cls != null && (LAUNCHERX_HOME_ACTIVITY.contentEquals(cls)
                 || LAUNCHERX_VANILLA_HOME_ACTIVITY.contentEquals(cls));
+    }
+
+    private static boolean isMagicButtonActivity(CharSequence cls) {
+        return cls != null && cls.toString().toLowerCase(Locale.US).contains("magicbutton");
     }
 
     @Override
@@ -204,11 +244,30 @@ public class QuickSettingsKeyService extends AccessibilityService {
             return;
         }
 
-        dashboardVisible = LAUNCHERX_PACKAGE.contentEquals(pkg)
+        boolean isLauncherX = LAUNCHERX_PACKAGE.contentEquals(pkg);
+        dashboardVisible = isLauncherX
                 && cls != null
                 && LAUNCHERX_DASHBOARD_ACTIVITY.contentEquals(cls);
 
-        if (!LAUNCHERX_PACKAGE.contentEquals(pkg) || !isLauncherXHomeActivity(cls)) {
+        if (!isLauncherX) {
+            return;
+        }
+
+        if (isMagicButtonActivity(cls)) {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastMagicButtonUptimeMs < MAGIC_BUTTON_DEBOUNCE_MS) {
+                return;
+            }
+            lastMagicButtonUptimeMs = now;
+            Log.i(TAG, "Intercepting Google TV MagicButton UI (" + cls + ") -> dual PiP");
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            if (doorbellPipController != null) {
+                doorbellPipController.showDualPip(DoorbellPipController.DEFAULT_DUAL_PIP_DURATION_SECONDS);
+            }
+            return;
+        }
+
+        if (!isLauncherXHomeActivity(cls)) {
             return;
         }
 
@@ -224,7 +283,7 @@ public class QuickSettingsKeyService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
-        // No-op: service only filters Quick Settings/Home keys and launcherx Home transitions.
+        // No-op: service filters Quick Settings/Home/TV/PiP keys and launcherx Home/MagicButton transitions.
     }
 
     @Override
@@ -234,8 +293,10 @@ public class QuickSettingsKeyService extends AccessibilityService {
         }
 
         int keyCode = event.getKeyCode();
+        int action = event.getAction();
+
         if (isQuickSettingsKey(keyCode)) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 Log.i(TAG, "Toggling Google TV Quick Settings for keyCode=" + keyCode);
                 toggleGoogleQuickSettings();
             }
@@ -243,34 +304,91 @@ public class QuickSettingsKeyService extends AccessibilityService {
         }
 
         if (keyCode == KeyEvent.KEYCODE_HOME) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            if (action == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 Log.i(TAG, "Intercepting KEYCODE_HOME -> FLauncher MainActivity");
                 launchFLauncherHome();
             }
             return true;
         }
 
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            int action = event.getAction();
+        if (isTvShortcutKey(keyCode)) {
             if (action == KeyEvent.ACTION_DOWN) {
-                if (doorbellPipController != null && doorbellPipController.isShowing()) {
-                    consumingBackForPip = true;
-                    if (event.getRepeatCount() == 0) {
-                        Log.i(TAG, "Intercepting KEYCODE_BACK to dismiss Doorbell PiP");
-                        doorbellPipController.dismiss();
-                    }
-                    return true;
+                consumedKeys.add(keyCode);
+                if (event.getRepeatCount() == 0) {
+                    handleTvButtonToggle(keyCode);
                 }
-                if (consumingBackForPip) {
-                    return true;
+            } else if (action == KeyEvent.ACTION_UP) {
+                consumedKeys.remove(keyCode);
+            }
+            return true;
+        }
+
+        // Always consume matching ACTION_UP (and repeats) for any key consumed on ACTION_DOWN
+        // so no orphan key-up ever leaks into foreground apps like Stremio.
+        if (action == KeyEvent.ACTION_UP && consumedKeys.remove(keyCode)) {
+            return true;
+        }
+        if (action == KeyEvent.ACTION_DOWN && consumedKeys.contains(keyCode) && event.getRepeatCount() > 0) {
+            return true;
+        }
+
+        if (doorbellPipController != null && doorbellPipController.isShowing() && isPipNavKey(keyCode)) {
+            if (action == KeyEvent.ACTION_DOWN) {
+                consumedKeys.add(keyCode);
+                if (event.getRepeatCount() == 0) {
+                    handlePipNavKey(keyCode);
                 }
-            } else if (action == KeyEvent.ACTION_UP && consumingBackForPip) {
-                consumingBackForPip = false;
                 return true;
             }
         }
 
         return false;
+    }
+
+    private void handleTvButtonToggle(int keyCode) {
+        if (FullScreenCameraActivity.isOpen()) {
+            Log.i(TAG, "TV key (" + keyCode + ") closing FullScreenCameraActivity");
+            FullScreenCameraActivity.closeIfOpen();
+            return;
+        }
+        if (doorbellPipController == null) {
+            return;
+        }
+        if (doorbellPipController.isShowing()) {
+            Log.i(TAG, "TV key (" + keyCode + ") dismissing PiP overlay");
+            doorbellPipController.dismiss();
+        } else {
+            Log.i(TAG, "TV key (" + keyCode + ") opening dual-feed PiP (30s)");
+            doorbellPipController.showDualPip(DoorbellPipController.DEFAULT_DUAL_PIP_DURATION_SECONDS);
+        }
+    }
+
+    private void handlePipNavKey(int keyCode) {
+        if (doorbellPipController == null) {
+            return;
+        }
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_UP:
+                doorbellPipController.moveSelection(-1);
+                break;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                doorbellPipController.moveSelection(1);
+                break;
+            case KeyEvent.KEYCODE_BACK:
+            case KeyEvent.KEYCODE_ESCAPE:
+                Log.i(TAG, "Intercepting Back/Escape to dismiss PiP overlay");
+                doorbellPipController.dismiss();
+                break;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_NUMPAD_ENTER:
+            case KeyEvent.KEYCODE_BUTTON_A:
+                Log.i(TAG, "Intercepting OK/Enter to open selected PiP feed full-screen");
+                doorbellPipController.openSelectedFullscreen();
+                break;
+            default:
+                break;
+        }
     }
 
     private void toggleGoogleQuickSettings() {

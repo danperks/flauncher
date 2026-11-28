@@ -124,5 +124,7 @@
     "cameraConnecting": "Conectando...",
     "cameraReconnecting": "Reconectando...",
     "cameraCloseHint": "Pulse Atrás o Seleccionar para cerrar",
+    "doorbellLabel": "Etiqueta del timbre",
+    "doorbellStreamUrl": "URL RTSP del timbre",
     "clear": "Borrar"
 }
