@@ -65,6 +65,24 @@ class FLauncherChannel {
 
   Future<void> startAmbientMode() async => await _methodChannel.invokeMethod("startAmbientMode");
 
+  Future<bool> hasTvListingsPermission() async => await _methodChannel.invokeMethod("hasTvListingsPermission");
+
+  Future<bool> requestTvListingsPermission() async => await _methodChannel.invokeMethod("requestTvListingsPermission");
+
+  Future<List<Map<dynamic, dynamic>>> getTvChannels() async =>
+      (await _methodChannel.invokeListMethod<Map<dynamic, dynamic>>("getTvChannels"))!;
+
+  Future<List<Map<dynamic, dynamic>>> getTvPreviewPrograms() async =>
+      (await _methodChannel.invokeListMethod<Map<dynamic, dynamic>>("getTvPreviewPrograms"))!;
+
+  Future<List<Map<dynamic, dynamic>>> getTvWatchNextPrograms() async =>
+      (await _methodChannel.invokeListMethod<Map<dynamic, dynamic>>("getTvWatchNextPrograms"))!;
+
+  Future<Uint8List> getUriBytes(String uri) async => await _methodChannel.invokeMethod("getUriBytes", uri);
+
+  Future<bool> launchIntentUri(String? intentUri, String packageName) async =>
+      await _methodChannel.invokeMethod("launchIntentUri", {"intentUri": intentUri, "packageName": packageName});
+
   void addAppsChangedListener(void Function(Map<String, dynamic>) listener) =>
       _appsEventChannel.receiveBroadcastStream().listen((event) {
         Map<dynamic, dynamic> eventMap = event;

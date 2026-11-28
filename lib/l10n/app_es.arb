@@ -103,5 +103,16 @@
     "typeInTheHourFormat": "Escriba el formato de hora",
     "uninstall": "Desinstalar",
     "wallpaper": "Fondo de pantalla",
-    "withEllipsisAddTo": "Añadir a..."
+    "withEllipsisAddTo": "Añadir a...",
+    "allowAccess": "Permitir acceso",
+    "dockEmpty": "Añada aplicaciones a la categoría \"Favorites\" para fijarlas aquí",
+    "marquee": "Marquesina",
+    "marqueeEmptyMessage": "Los destacados de aplicaciones como ITVX y BBC iPlayer aparecerán aquí cuando publiquen canales.",
+    "marqueeEmptyTitle": "Aún no hay destacados",
+    "marqueePermissionMessage": "Permita que FLauncher lea la programación de TV para destacar contenido de sus aplicaciones.",
+    "marqueeSourceItems": "{count, plural, =1{1 elemento} other{{count} elementos}}",
+    "marqueeSources": "Fuentes mostradas en la marquesina",
+    "showMarquee": "Mostrar marquesina",
+    "watchNext": "Seguir viendo",
+    "watchOn": "Ver en {app}"
 }

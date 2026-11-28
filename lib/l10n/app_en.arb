@@ -99,5 +99,30 @@
     "typeInTheHourFormat": "Type in the hour format",
     "uninstall": "Uninstall",
     "wallpaper": "Wallpaper",
-    "withEllipsisAddTo": "Add to..."
+    "withEllipsisAddTo": "Add to...",
+    "allowAccess": "Allow access",
+    "dockEmpty": "Add apps to the \"Favorites\" category to pin them here",
+    "marquee": "Marquee",
+    "marqueeEmptyMessage": "Highlights from apps like ITVX and BBC iPlayer will appear here once they publish channels.",
+    "marqueeEmptyTitle": "Nothing featured yet",
+    "marqueePermissionMessage": "Allow FLauncher to read TV listings to feature shows from your apps.",
+    "marqueeSourceItems": "{count, plural, =1{1 item} other{{count} items}}",
+    "@marqueeSourceItems": {
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "marqueeSources": "Sources shown in the marquee",
+    "showMarquee": "Show marquee",
+    "watchNext": "Watch Next",
+    "watchOn": "Watch on {app}",
+    "@watchOn": {
+        "placeholders": {
+            "app": {
+                "type": "String"
+            }
+        }
+    }
 }

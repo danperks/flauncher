@@ -23,16 +23,37 @@ import 'package:flauncher/providers/launcher_state.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
 import 'package:flauncher/widgets/apps_grid.dart';
 import 'package:flauncher/widgets/category_row.dart';
+import 'package:flauncher/widgets/home/app_dock.dart';
+import 'package:flauncher/widgets/home/glass_clock_card.dart';
+import 'package:flauncher/widgets/home/hero_marquee.dart';
 import 'package:flauncher/widgets/launcher_alternative_view.dart';
-import 'package:flauncher/widgets/focus_aware_app_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_gen/gen_l10n/app_localizations.dart';
 
 import 'models/category.dart';
 
-class FLauncher extends StatelessWidget {
+class FLauncher extends StatefulWidget {
   const FLauncher();
+
+  @override
+  State<FLauncher> createState() => _FLauncherState();
+}
+
+class _FLauncherState extends State<FLauncher> {
+  static const Duration _pageTransitionDuration = Duration(milliseconds: 450);
+
+  final FocusNode _marqueeFocusNode = FocusNode(debugLabel: "marquee");
+  final FocusNode _settingsFocusNode = FocusNode(debugLabel: "settings");
+  bool _showingAllApps = false;
+
+  @override
+  void dispose() {
+    _marqueeFocusNode.dispose();
+    _settingsFocusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => FocusTraversalGroup(
@@ -52,24 +73,109 @@ class FLauncher extends StatelessWidget {
           ),
           child: Scaffold(
             backgroundColor: Colors.transparent,
-            appBar: FocusAwareAppBar(),
-            body: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Consumer<AppsService>(
-                builder: (context, appsService, _) {
-                  if (appsService.initialized) {
-                    return SingleChildScrollView(child: _sections(appsService.launcherSections));
-                  }
-                  else {
-                    return _emptyState(context);
-                  }
+            body: Consumer<AppsService>(
+              builder: (context, appsService, _) {
+                if (appsService.initialized) {
+                  return _home(context, appsService);
                 }
-              )
+                else {
+                  return _emptyState(context);
+                }
+              }
             )
           )
         )
       ]
     )
+  );
+
+  /// Two stacked full-screen pages: the hero (marquee, clock, dock) and the regular
+  /// launcher sections, which slide into view when one of their apps gets focus.
+  Widget _home(BuildContext context, AppsService appsService) => LayoutBuilder(
+    builder: (context, constraints) {
+      final double height = constraints.maxHeight;
+      final Category? dockCategory = appsService.dockCategory;
+      final List<LauncherSection> sections = appsService.launcherSections
+          .where((section) => section != dockCategory)
+          .toList(growable: false);
+
+      return Stack(
+        children: [
+          const Positioned.fill(child: HeroBackdrop()),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _showingAllApps ? 1 : 0,
+                duration: _pageTransitionDuration,
+                child: const ColoredBox(color: Color(0xB3000000)),
+              ),
+            ),
+          ),
+          ClipRect(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: _showingAllApps ? 1 : 0),
+              duration: _pageTransitionDuration,
+              curve: Curves.easeInOutCubic,
+              builder: (context, progress, child) => Transform.translate(
+                offset: Offset(0, -height * progress),
+                child: child,
+              ),
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: height * 2,
+                maxHeight: height * 2,
+                child: Column(
+                  children: [
+                    SizedBox(height: height, child: _heroPage(dockCategory, constraints.maxWidth)),
+                    SizedBox(height: height, child: _sectionsPage(sections)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+  );
+
+  Widget _heroPage(Category? dockCategory, double width) => Stack(
+    children: [
+      Positioned(
+        left: 48,
+        top: 40,
+        width: width * 0.44,
+        child: HeroDetails(focusNode: _marqueeFocusNode),
+      ),
+      Positioned(
+        top: 22,
+        right: 28,
+        child: GlassClockCard(settingsFocusNode: _settingsFocusNode),
+      ),
+      Positioned(
+        left: 28,
+        right: 28,
+        bottom: 22,
+        child: AppDock(category: dockCategory),
+      ),
+    ],
+  );
+
+  Widget _sectionsPage(List<LauncherSection> sections) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: (focused) => setState(() => _showingAllApps = focused),
+    onKeyEvent: (node, event) {
+      if (event is KeyDownEvent
+          && (event.logicalKey == LogicalKeyboardKey.goBack || event.logicalKey == LogicalKeyboardKey.escape)) {
+        (_marqueeFocusNode.context != null ? _marqueeFocusNode : _settingsFocusNode).requestFocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+      child: SingleChildScrollView(child: _sections(sections)),
+    ),
   );
 
   Widget _sections(List<LauncherSection> sections) => Column(

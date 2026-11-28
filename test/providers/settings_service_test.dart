@@ -45,6 +45,20 @@ void main() async {
     expect(settingsService.timeFormat, expected);
   });
 
+  test("setMarqueeSourceEnabled", () async {
+    final settingsService = SettingsService(sharedPreferences);
+    expect(settingsService.marqueeEnabled, true);
+    expect(settingsService.marqueeDisabledSources, isEmpty);
+
+    await settingsService.setMarqueeSourceEnabled("watch_next:air.ITVMobilePlayer", false);
+    await settingsService.setMarqueeSourceEnabled("channel:com.stremio.one/Library - Movies", false);
+    await settingsService.setMarqueeSourceEnabled("channel:com.stremio.one/Library - Movies", true);
+    await settingsService.setMarqueeEnabled(false);
+
+    expect(settingsService.marqueeDisabledSources, {"watch_next:air.ITVMobilePlayer"});
+    expect(settingsService.marqueeEnabled, false);
+  });
+
   test("setGradientUuid", () async {
     final sharedPreferences = await SharedPreferences.getInstance();
     final settingsService = SettingsService(sharedPreferences);

@@ -31,6 +31,18 @@ import '../models/category.dart';
 
 class AppsService extends ChangeNotifier
 {
+  static const String dockCategoryName = "Favorites";
+  static const List<String> defaultDockPackages = [
+    "com.stremio.one",
+    "com.google.android.youtube.tv",
+    "com.netflix.ninja",
+    "bbc.iplayer.android",
+    "air.ITVMobilePlayer",
+    "com.disney.disneyplus",
+    "com.amazon.amazonvideo.livingroom",
+    "com.spotify.tv.android",
+  ];
+
   final FLauncherChannel _fLauncherChannel;
   final FLauncherDatabase _database;
 
@@ -48,6 +60,13 @@ class AppsService extends ChangeNotifier
   List<Category> get categories => _categoriesById.values
       .map((category) => category.unmodifiable())
       .toList(growable: false);
+
+  /// The category shown in the home dock: "Favorites" when present, otherwise the first category.
+  Category? get dockCategory {
+    final Iterable<Category> sectionCategories = _launcherSections.whereType<Category>();
+    return sectionCategories.firstWhereOrNull((category) => category.name == dockCategoryName)
+        ?? sectionCategories.firstOrNull;
+  }
 
   AppsService(this._fLauncherChannel, this._database) {
     _init();
@@ -138,6 +157,17 @@ class AppsService extends ChangeNotifier
         Category nonTvAppsCategory = _categoriesById[categoryId]!;
         for (final app in nonTvApplications) {
           await addToCategory(app, nonTvAppsCategory, shouldNotifyListeners: false);
+        }
+      }
+
+      final dockApplications = defaultDockPackages
+          .map((packageName) => _applications[packageName])
+          .whereType<App>();
+      if (dockApplications.isNotEmpty) {
+        int categoryId = await addCategory(dockCategoryName, shouldNotifyListeners: false);
+        Category dockCategory = _categoriesById[categoryId]!;
+        for (final app in dockApplications) {
+          await addToCategory(app, dockCategory, shouldNotifyListeners: false);
         }
       }
     });

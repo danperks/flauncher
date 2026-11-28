@@ -23,6 +23,7 @@ import 'package:flauncher/widgets/settings/applications_panel_page.dart';
 import 'package:flauncher/widgets/settings/launcher_sections_panel_page.dart';
 import 'package:flauncher/widgets/settings/date_time_format_dialog.dart';
 import 'package:flauncher/widgets/settings/flauncher_about_dialog.dart';
+import 'package:flauncher/widgets/settings/marquee_panel_page.dart';
 import 'package:flauncher/widgets/settings/status_bar_panel_page.dart';
 import 'package:flauncher/widgets/settings/wallpaper_panel_page.dart';
 import 'package:flutter/material.dart';
@@ -93,6 +94,16 @@ class SettingsPanelPage extends StatelessWidget {
                       ],
                     ),
                     onPressed: () => Navigator.of(context).pushNamed(StatusBarPanelPage.routeName),
+                  ),
+                  TextButton(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.view_carousel_outlined),
+                        Container(width: 8),
+                        Text(localizations.marquee, style: Theme.of(context).textTheme.bodyMedium),
+                      ],
+                    ),
+                    onPressed: () => Navigator.of(context).pushNamed(MarqueePanelPage.routeName),
                   ),
                   const Divider(),
                   TextButton(

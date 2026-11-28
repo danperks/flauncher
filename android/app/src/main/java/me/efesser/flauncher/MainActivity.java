@@ -81,6 +81,13 @@ public class MainActivity extends FlutterActivity
                 case "checkForGetContentAvailability" -> result.success(checkForGetContentAvailability());
                 case "startAmbientMode" -> result.success(startAmbientMode());
                 case "getActiveNetworkInformation" -> result.success(getActiveNetworkInformation());
+                case "hasTvListingsPermission" -> result.success(hasTvListingsPermission());
+                case "requestTvListingsPermission" -> result.success(requestTvListingsPermission());
+                case "getTvChannels" -> runInBackground(result, () -> TvProviderUtils.getChannels(this));
+                case "getTvPreviewPrograms" -> runInBackground(result, () -> TvProviderUtils.getPreviewPrograms(this));
+                case "getTvWatchNextPrograms" -> runInBackground(result, () -> TvProviderUtils.getWatchNextPrograms(this));
+                case "getUriBytes" -> runInBackground(result, () -> TvProviderUtils.readUriBytes(this, call.arguments()));
+                case "launchIntentUri" -> result.success(launchIntentUri(call.argument("intentUri"), call.argument("packageName")));
                 default -> throw new IllegalArgumentException();
             }
         });
@@ -361,6 +368,53 @@ public class MainActivity extends FlutterActivity
             //noinspection deprecation
             return NetworkUtils.getNetworkInformation(this, connectivityManager.getActiveNetworkInfo());
         }
+    }
+
+    private boolean hasTvListingsPermission()
+    {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true;
+        }
+        return checkSelfPermission(TvProviderUtils.READ_TV_LISTINGS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean requestTvListingsPermission()
+    {
+        if (hasTvListingsPermission()) {
+            return true;
+        }
+        requestPermissions(new String[] { TvProviderUtils.READ_TV_LISTINGS }, 0);
+        return false;
+    }
+
+    private boolean launchIntentUri(String intentUri, String packageName)
+    {
+        Intent intent = intentUri != null ? TvProviderUtils.parseIntentUri(intentUri) : null;
+        if (intent != null) {
+            // Plain web links (e.g. ITVX) must open in the publishing app rather than a browser.
+            if (intent.getPackage() == null && intent.getComponent() == null && packageName != null) {
+                Intent packageIntent = new Intent(intent).setPackage(packageName);
+                if (tryStartActivity(packageIntent)) {
+                    return true;
+                }
+            }
+            if (tryStartActivity(intent)) {
+                return true;
+            }
+        }
+        return packageName != null && launchApp(packageName);
+    }
+
+    private <T> void runInBackground(MethodChannel.Result result, java.util.concurrent.Callable<T> callable)
+    {
+        new Thread(() -> {
+            try {
+                T value = callable.call();
+                runOnUiThread(() -> result.success(value));
+            } catch (Exception e) {
+                runOnUiThread(() -> result.error("ERROR", e.getMessage(), null));
+            }
+        }).start();
     }
 
     private boolean tryStartActivity(Intent intent)
