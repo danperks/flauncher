@@ -60,4 +60,29 @@ void main() {
       ],
     );
   });
+
+  test("orderFeedApps places BBC iPlayer, Disney+, Prime Video, and Channel 4 after Netflix", () {
+    final apps = [
+      _app("com.channel4.ondemand", "Channel 4"),
+      _app("com.amazon.amazonvideo.livingroom", "Prime Video"),
+      _app("com.disney.disneyplus", "Disney+"),
+      _app("bbc.iplayer.android", "BBC iPlayer"),
+      _app("com.netflix.ninja", "Netflix"),
+    ];
+    final feeds = {
+      for (final app in apps) app.packageName: [_program(app.packageName)],
+    };
+
+    final ordered = orderFeedApps(apps, feeds);
+    expect(
+      ordered.map((a) => a.packageName).toList(),
+      [
+        "com.netflix.ninja",
+        "bbc.iplayer.android",
+        "com.disney.disneyplus",
+        "com.amazon.amazonvideo.livingroom",
+        "com.channel4.ondemand",
+      ],
+    );
+  });
 }

@@ -22,6 +22,7 @@ import 'package:flauncher/flauncher_channel.dart';
 import 'package:flauncher/models/tv_program.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
+import 'package:flauncher/providers/streaming_catalogs_service.dart';
 import 'package:flutter/widgets.dart';
 
 class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
@@ -31,28 +32,37 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
   final FLauncherChannel _fLauncherChannel;
   final SettingsService _settingsService;
   final AppsService _appsService;
+  final StreamingCatalogsService _streamingCatalogsService;
 
   MarqueeCatalog _providerCatalog = MarqueeCatalog.empty;
   MarqueeCatalog _catalog = MarqueeCatalog.empty;
+  Map<String, List<TvProgram>> _appFeeds = const {};
   List<TvProgram> _items = const [];
   bool _loaded = false;
   bool _hasPermission = true;
   bool _permissionRequested = false;
+  bool _disposed = false;
   int _currentIndex = 0;
   Timer? _rotationTimer;
   Timer? _refreshTimer;
   Future<void>? _pendingRefresh;
+  Future<void>? _pendingCatalogRefresh;
 
   bool get loaded => _loaded;
   bool get hasPermission => _hasPermission;
   bool get enabled => _settingsService.marqueeEnabled;
   List<MarqueeSource> get sources => _catalog.sources;
   List<TvProgram> get items => enabled ? _items : const [];
-  Map<String, List<TvProgram>> get appFeeds => _catalog.programsByPackage;
+  Map<String, List<TvProgram>> get appFeeds => _appFeeds;
   int get currentIndex => _currentIndex;
   TvProgram? get current => items.isEmpty ? null : items[_currentIndex % items.length];
 
-  MarqueeService(this._fLauncherChannel, this._settingsService, this._appsService) {
+  MarqueeService(
+    this._fLauncherChannel,
+    this._settingsService,
+    this._appsService, [
+    StreamingCatalogsService? streamingCatalogsService,
+  ]) : _streamingCatalogsService = streamingCatalogsService ?? StreamingCatalogsService() {
     _settingsService.addListener(_applySettings);
     _appsService.addListener(_applySettings);
     WidgetsBinding.instance.addObserver(this);
@@ -62,6 +72,7 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _disposed = true;
     _settingsService.removeListener(_applySettings);
     _appsService.removeListener(_applySettings);
     WidgetsBinding.instance.removeObserver(this);
@@ -109,6 +120,9 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
 
   void _applySettings() {
     final TvProgram? previous = current;
+    final Set<String> installedPackages = _appsService.initialized
+        ? _appsService.applications.where((app) => !app.hidden).map((app) => app.packageName).toSet()
+        : const {};
     _catalog = _appsService.initialized
         ? _providerCatalog.restrictedTo(_appsService.applications.map((app) => app.packageName).toSet())
         : MarqueeCatalog.empty;
@@ -117,6 +131,16 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
       enabledSourceIds: _settingsService.marqueeEnabledSources,
     );
 
+    _rebuildAppFeeds(installedPackages);
+
+    if (_appsService.initialized &&
+        _streamingCatalogsService.needsRefresh(
+          installedPackages,
+          excludePackages: _catalog.programsByPackage.keys.toSet(),
+        )) {
+      unawaited(_refreshStreamingCatalogs(installedPackages));
+    }
+
     final int previousIndex = previous == null
         ? -1
         : _items.indexWhere((item) => item.sourceId == previous.sourceId && item.id == previous.id);
@@ -124,6 +148,41 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
 
     _restartRotation();
     notifyListeners();
+  }
+
+  void _rebuildAppFeeds(Set<String> installedPackages) {
+    final Map<String, List<TvProgram>> providerFeeds = _catalog.programsByPackage;
+    final Map<String, List<TvProgram>> catalogFeeds = installedPackages.isEmpty
+        ? const {}
+        : _streamingCatalogsService.cachedFeedsFor(
+            installedPackages,
+            excludePackages: providerFeeds.keys.toSet(),
+          );
+    _appFeeds = Map.unmodifiable({
+      ...providerFeeds,
+      ...catalogFeeds,
+    });
+  }
+
+  Future<void> _refreshStreamingCatalogs(Set<String> installedPackages) {
+    return _pendingCatalogRefresh ??= () async {
+      try {
+        await _streamingCatalogsService.fetchForPackages(
+          installedPackages,
+          excludePackages: _catalog.programsByPackage.keys.toSet(),
+        );
+        if (_disposed) {
+          return;
+        }
+        final Set<String> currentInstalled = _appsService.initialized
+            ? _appsService.applications.where((app) => !app.hidden).map((app) => app.packageName).toSet()
+            : const {};
+        _rebuildAppFeeds(currentInstalled);
+        notifyListeners();
+      } catch (_) {
+        // Streaming catalog fetches are best-effort and never block the launcher.
+      }
+    }().whenComplete(() => _pendingCatalogRefresh = null);
   }
 
   void next() => _moveBy(1);
@@ -154,5 +213,5 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> launch(TvProgram program) =>
-      _fLauncherChannel.launchIntentUri(program.intentUri, program.packageName);
+      _fLauncherChannel.launchIntentUri(program.intentUri, program.launchPackageName ?? program.packageName);
 }

@@ -42,6 +42,10 @@ const List<String> _preferredFeedOrder = [
   TvProgram.itvxPackage,
   TvProgram.youtubePackage,
   TvProgram.netflixPackage,
+  TvProgram.bbcIplayerPackage,
+  TvProgram.disneyPlusPackage,
+  TvProgram.primeVideoPackage,
+  TvProgram.channel4Package,
 ];
 
 /// Orders launchable apps that have TvProvider feeds:
@@ -182,6 +186,9 @@ class _AppFeedRow extends StatelessWidget {
       return "Up Next";
     }
     final TvProgram first = programs.first;
+    if (first.isStreamingCatalog) {
+      return "Trending · Stremio";
+    }
     if (first.kind == TvProgramKind.watchNext) {
       return "Watch Next";
     }
@@ -471,6 +478,40 @@ class _ProgramCardState extends State<_ProgramCard> {
                             )
                           else
                             const _ArtworkFallback(),
+                          if (program.logoUri != null) ...[
+                            const Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              height: 66,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [Color(0x00000000), Color(0xCC000000)],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: 10,
+                              right: 36,
+                              bottom: 8,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxHeight: 38),
+                                child: Align(
+                                  alignment: Alignment.bottomLeft,
+                                  child: Image(
+                                    image: TvArtworkImage.forUri(program.logoUri!, maxWidth: 360),
+                                    fit: BoxFit.contain,
+                                    alignment: Alignment.bottomLeft,
+                                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                           if (program.hasResumeProgress) ...[
                             const Positioned(
                               left: 0,
