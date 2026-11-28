@@ -75,12 +75,43 @@ void main() {
       expect(program.intentUri, startsWith("https://app.10ft.itv.com/"));
     });
 
-    test("prefers a wide thumbnail over a portrait poster", () {
+    test("prefers a wide thumbnail over a portrait poster and derives Stremio logoUri", () {
       final program = TvProgram.fromProviderRow(_stremioPreview, TvProgramKind.preview, channelName: "Library - Movies")!;
 
       expect(program.backdropUri, "https://images.metahub.space/background/large/tt12042730/img");
+      expect(program.logoUri, "https://images.metahub.space/logo/medium/tt12042730/img");
       expect(program.sourceId, "channel:com.stremio.one/Library - Movies");
       expect(program.metadata, ["2 H 36 MIN"]);
+    });
+
+    test("upgrades Stremio portrait-only poster to Metahub 16:9 background and extracts IMDb ID", () {
+      final program = TvProgram.fromProviderRow({
+        "_id": 41,
+        "package_name": "com.stremio.one",
+        "channel_id": 300,
+        "title": "South Park",
+        "poster_art_uri": "https://images.metahub.space/poster/small/tt0121955/img",
+        "poster_art_aspect_ratio": 5,
+        "intent_uri": "stremio:///detail/series/tt0121955/tt0121955%3A7%3A5?autoPlay=true",
+        "browsable": 1,
+      }, TvProgramKind.preview, channelName: "Continue Watching")!;
+
+      expect(program.logoUri, "https://images.metahub.space/logo/medium/tt0121955/img");
+      expect(program.backdropUri, "https://images.metahub.space/background/large/tt0121955/img");
+    });
+
+    test("extracts IMDb ID from poster/thumbnail URI when intentUri lacks one", () {
+      expect(
+        TvProgram.extractImdbId(
+          intentUri: "stremio:///detail/movie/kitsu:12345",
+          posterUri: "https://images.metahub.space/poster/medium/tt31510819/img",
+        ),
+        "tt31510819",
+      );
+      expect(
+        TvProgram.extractImdbId(intentUri: "https://www.youtube.com/watch?v=abc"),
+        isNull,
+      );
     });
 
     test("formats metadata, content rating and percentage reviews", () {

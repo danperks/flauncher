@@ -110,6 +110,27 @@ class TvProgram {
   static const String disneyPlusPackage = "com.disney.disneyplus";
   static const String primeVideoPackage = "com.amazon.amazonvideo.livingroom";
   static const String channel4Package = "com.channel4.ondemand";
+  static const String spotifyPackage = "com.spotify.tv.android";
+
+  static final RegExp _imdbIdPattern = RegExp(r"(?<![a-zA-Z0-9])(tt\d{5,})(?![0-9])");
+
+  static String metahubLogoUri(String imdbId) => "https://images.metahub.space/logo/medium/$imdbId/img";
+
+  static String metahubBackgroundUri(String imdbId) => "https://images.metahub.space/background/large/$imdbId/img";
+
+  /// Extracts an IMDb ID (`tt...`) from a Stremio intent URI or Metahub artwork URIs.
+  static String? extractImdbId({String? intentUri, String? thumbnailUri, String? posterUri}) {
+    for (final String? candidate in [intentUri, thumbnailUri, posterUri]) {
+      if (candidate == null || candidate.isEmpty) {
+        continue;
+      }
+      final RegExpMatch? match = _imdbIdPattern.firstMatch(candidate);
+      if (match != null) {
+        return match.group(1);
+      }
+    }
+    return null;
+  }
 
   final int id;
   final String sourceId;
@@ -164,6 +185,38 @@ class TvProgram {
   });
 
   bool get isStreamingCatalog => sourceId.startsWith("catalog:");
+
+  TvProgram copyWith({
+    String? backdropUri,
+    String? logoUri,
+    String? releaseYear,
+    String? reviewRating,
+  }) => TvProgram(
+    id: id,
+    sourceId: sourceId,
+    packageName: packageName,
+    launchPackageName: launchPackageName,
+    kind: kind,
+    channelName: channelName,
+    channelKey: channelKey,
+    title: title,
+    episodeTitle: episodeTitle,
+    author: author,
+    description: description,
+    backdropUri: backdropUri ?? this.backdropUri,
+    logoUri: logoUri ?? this.logoUri,
+    genres: genres,
+    durationMillis: durationMillis,
+    releaseYear: releaseYear ?? this.releaseYear,
+    contentRating: contentRating,
+    reviewRating: reviewRating ?? this.reviewRating,
+    intentUri: intentUri,
+    seasonNumber: seasonNumber,
+    episodeNumber: episodeNumber,
+    playbackPositionMillis: playbackPositionMillis,
+    weight: weight,
+    lastEngagement: lastEngagement,
+  );
 
   /// Builds a program from a Stremio addon catalog `meta` entry (e.g. Streaming Catalogs),
   /// deep-linking straight into Stremio while grouping under [packageName].
@@ -231,10 +284,19 @@ class TvProgram {
       return null;
     }
 
-    final String? backdropUri = _pickBackdrop(row);
+    final String? intentUri = _string(row["intent_uri"]);
+    final String? posterUri = _string(row["poster_art_uri"]);
+    final String? thumbnailUri = _string(row["thumbnail_uri"]);
+    final String? stremioImdbId = packageName == stremioPackage
+        ? extractImdbId(intentUri: intentUri, thumbnailUri: thumbnailUri, posterUri: posterUri)
+        : null;
+
+    final String? backdropUri = _pickBackdrop(row, stremioImdbId: stremioImdbId);
     if (backdropUri == null) {
       return null;
     }
+
+    final String? logoUri = stremioImdbId != null ? metahubLogoUri(stremioImdbId) : null;
 
     final String sourceId = kind == TvProgramKind.preview
         ? MarqueeSource.previewSourceId(packageName, channelName ?? "")
@@ -252,12 +314,13 @@ class TvProgram {
       author: _string(row["author"]),
       description: _string(row["short_description"]) ?? _string(row["long_description"]),
       backdropUri: backdropUri,
+      logoUri: logoUri,
       genres: _genres(_string(row["canonical_genre"])),
       durationMillis: _int(row["duration_millis"]),
       releaseYear: _releaseYear(_string(row["release_date"])),
       contentRating: _contentRating(_string(row["content_rating"])),
       reviewRating: _reviewRating(_string(row["review_rating"]), _int(row["review_rating_style"])),
-      intentUri: _string(row["intent_uri"]),
+      intentUri: intentUri,
       seasonNumber: _string(row["season_display_number"]),
       episodeNumber: _string(row["episode_display_number"]),
       playbackPositionMillis: _int(row["last_playback_position_millis"]),
@@ -344,19 +407,22 @@ class TvProgram {
     return minutes == 0 ? "$hours H" : "$hours H $minutes MIN";
   }
 
-  static String? _pickBackdrop(Map<dynamic, dynamic> row) {
+  static String? _pickBackdrop(Map<dynamic, dynamic> row, {String? stremioImdbId}) {
     final String? poster = _string(row["poster_art_uri"]);
     final String? thumbnail = _string(row["thumbnail_uri"]);
     final int? posterRatio = _int(row["poster_art_aspect_ratio"]);
     final int? thumbnailRatio = _int(row["thumbnail_aspect_ratio"]);
 
     bool isWide(int? ratio) => ratio == _aspectRatio16x9 || ratio == _aspectRatio3x2;
+    bool isPortraitMetahubPoster(String uri) => uri.contains("images.metahub.space/poster/");
 
     final String? picked;
-    if (poster != null && isWide(posterRatio)) {
+    if (poster != null && isWide(posterRatio) && !isPortraitMetahubPoster(poster)) {
       picked = poster;
-    } else if (thumbnail != null && (isWide(thumbnailRatio) || thumbnailRatio == null)) {
+    } else if (thumbnail != null && (isWide(thumbnailRatio) || thumbnailRatio == null) && !isPortraitMetahubPoster(thumbnail)) {
       picked = thumbnail;
+    } else if (stremioImdbId != null) {
+      picked = metahubBackgroundUri(stremioImdbId);
     } else {
       picked = poster ?? thumbnail;
     }

@@ -21,6 +21,7 @@ import 'package:flauncher/models/tv_program.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/marquee_service.dart';
 import 'package:flauncher/widgets/home/glass.dart';
+import 'package:flauncher/widgets/home/service_badge_icon.dart';
 import 'package:flauncher/widgets/home/tv_artwork_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -43,9 +44,15 @@ class HeroBackdrop extends StatelessWidget {
     final TvProgram? program = marquee.current;
 
     if (program != null) {
+      if (program.logoUri != null) {
+        precacheImage(TvArtworkImage.forUri(program.logoUri!, maxWidth: 840), context, onError: (_, __) {});
+      }
       final List<TvProgram> items = marquee.items;
       final TvProgram upcoming = items[(marquee.currentIndex + 1) % items.length];
       precacheImage(TvArtworkImage.forUri(upcoming.backdropUri!), context, onError: (_, __) {});
+      if (upcoming.logoUri != null) {
+        precacheImage(TvArtworkImage.forUri(upcoming.logoUri!, maxWidth: 840), context, onError: (_, __) {});
+      }
     }
 
     return Stack(
@@ -127,11 +134,12 @@ class HeroDetails extends StatelessWidget {
     }
 
     final String appName = appNameFor(context, program.packageName, fallback: program.channelName);
-    final String sourceLabel = program.kind == TvProgramKind.watchNext
-        ? "$appName · ${localizations.watchNext}"
-        : (program.channelName?.isNotEmpty ?? false) && program.channelName != appName
-            ? "$appName · ${program.channelName}"
-            : appName;
+    final String? contextLabel = program.kind == TvProgramKind.watchNext
+        ? localizations.watchNext
+        : (program.channelName?.isNotEmpty ?? false) &&
+                program.channelName!.toLowerCase() != appName.toLowerCase()
+            ? program.channelName
+            : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,7 +158,11 @@ class HeroDetails extends StatelessWidget {
             alignment: Alignment.topLeft,
             children: [...previous, if (current != null) current],
           ),
-          child: _ProgramInfo(key: ValueKey("${program.sourceId}#${program.id}"), program: program, sourceLabel: sourceLabel),
+          child: _ProgramInfo(
+            key: ValueKey("${program.sourceId}#${program.id}"),
+            program: program,
+            contextLabel: contextLabel,
+          ),
         ),
         const SizedBox(height: 18),
         Row(
@@ -213,9 +225,9 @@ class HeroDetails extends StatelessWidget {
 
 class _ProgramInfo extends StatelessWidget {
   final TvProgram program;
-  final String sourceLabel;
+  final String? contextLabel;
 
-  const _ProgramInfo({super.key, required this.program, required this.sourceLabel});
+  const _ProgramInfo({super.key, required this.program, required this.contextLabel});
 
   @override
   Widget build(BuildContext context) {
@@ -232,21 +244,45 @@ class _ProgramInfo extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          program.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: 34,
-            height: 1.08,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.4,
-            color: Colors.white,
-            shadows: _shadows,
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            ServiceBadgeIcon(
+              packageName: program.packageName,
+              height: 22,
+              color: Colors.white.withOpacity(0.92),
+            ),
+            if (contextLabel != null) ...[
+              const SizedBox(width: 10),
+              Container(
+                width: 3,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.45),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(
+                  contextLabel!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: labelStyle.copyWith(
+                    fontSize: 11.5,
+                    letterSpacing: 1.2,
+                    color: Colors.white.withOpacity(0.72),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
+        const SizedBox(height: 14),
+        _TitleClearlogo(program: program),
         if (program.episodeTitle != null) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(program.episodeTitle!, maxLines: 1, overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Colors.white.withOpacity(0.9), shadows: _shadows)),
         ],
@@ -283,18 +319,52 @@ class _ProgramInfo extends StatelessWidget {
             style: TextStyle(fontSize: 13, height: 1.4, color: Colors.white.withOpacity(0.7), shadows: _shadows),
           ),
         ],
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Text("FROM", style: labelStyle.copyWith(fontSize: 10, color: Colors.white.withOpacity(0.5))),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(sourceLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white, shadows: _shadows)),
-            ),
-          ],
-        ),
       ],
+    );
+  }
+}
+
+class _TitleClearlogo extends StatelessWidget {
+  final TvProgram program;
+
+  const _TitleClearlogo({required this.program});
+
+  Widget _titleText() => Text(
+    program.title,
+    maxLines: 2,
+    overflow: TextOverflow.ellipsis,
+    style: const TextStyle(
+      fontSize: 34,
+      height: 1.08,
+      fontWeight: FontWeight.w800,
+      letterSpacing: -0.4,
+      color: Colors.white,
+      shadows: _shadows,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final String? logoUri = program.logoUri;
+    if (logoUri == null) {
+      return _titleText();
+    }
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 88, maxWidth: 420),
+      child: Image(
+        key: ValueKey(logoUri),
+        image: TvArtworkImage.forUri(logoUri, maxWidth: 840),
+        fit: BoxFit.contain,
+        alignment: Alignment.centerLeft,
+        errorBuilder: (_, __, ___) => _titleText(),
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) {
+            return child;
+          }
+          return _titleText();
+        },
+      ),
     );
   }
 }
