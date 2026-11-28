@@ -26,9 +26,10 @@ import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 
 /**
- * Intercepts the hardware remote Settings key (KEYCODE_SETTINGS) and toggles
- * TCL's native Quick Panel popup (Brightness, Picture Mode, Sound Mode, etc.)
- * while stock Google TV Launcher is disabled.
+ * Intercepts the hardware remote Settings key (KEYCODE_SETTINGS or
+ * KEYCODE_NOTIFICATION on TCL UK remotes) and toggles TCL's native Quick Panel
+ * popup (Brightness, Picture Mode, Sound Mode, etc.) while stock Google TV
+ * Launcher is disabled.
  */
 public class QuickSettingsKeyService extends AccessibilityService {
     private static final String TAG = "QuickSettingsKeyService";
@@ -37,6 +38,11 @@ public class QuickSettingsKeyService extends AccessibilityService {
     private static final String SYSTEM_UI_PACKAGE = "com.android.systemui";
 
     private volatile boolean quickPanelVisible = false;
+
+    private static boolean isQuickSettingsKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_SETTINGS
+                || keyCode == KeyEvent.KEYCODE_NOTIFICATION;
+    }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -52,16 +58,17 @@ public class QuickSettingsKeyService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
-        // No-op: service only filters KEYCODE_SETTINGS.
+        // No-op: service only filters Quick Settings keys.
     }
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
-        if (event == null || event.getKeyCode() != KeyEvent.KEYCODE_SETTINGS) {
+        if (event == null || !isQuickSettingsKey(event.getKeyCode())) {
             return false;
         }
 
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            Log.i(TAG, "Toggling TCL Quick Panel for keyCode=" + event.getKeyCode());
             if (quickPanelVisible) {
                 quickPanelVisible = false;
                 performGlobalAction(GLOBAL_ACTION_BACK);
