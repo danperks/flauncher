@@ -61,6 +61,7 @@ public class MainActivity extends FlutterActivity
 
     private MethodChannel methodChannel;
     private RtspPlayerManager rtspPlayerManager;
+    private MediaSessionHelper mediaSessionHelper;
     private CameraConfigReceiver dynamicCameraConfigReceiver;
 
     @Override
@@ -71,6 +72,7 @@ public class MainActivity extends FlutterActivity
         BinaryMessenger messenger = flutterEngine.getDartExecutor().getBinaryMessenger();
 
         rtspPlayerManager = new RtspPlayerManager(this, messenger, flutterEngine.getRenderer());
+        mediaSessionHelper = new MediaSessionHelper(this, messenger);
 
         methodChannel = new MethodChannel(messenger, METHOD_CHANNEL);
         methodChannel.setMethodCallHandler((call, result) -> {
@@ -127,6 +129,9 @@ public class MainActivity extends FlutterActivity
         if (rtspPlayerManager != null) {
             rtspPlayerManager.setHostPaused(false);
         }
+        if (mediaSessionHelper != null) {
+            mediaSessionHelper.refresh();
+        }
     }
 
     @Override
@@ -151,6 +156,10 @@ public class MainActivity extends FlutterActivity
         if (rtspPlayerManager != null) {
             rtspPlayerManager.disposeAll();
             rtspPlayerManager = null;
+        }
+        if (mediaSessionHelper != null) {
+            mediaSessionHelper.dispose();
+            mediaSessionHelper = null;
         }
         if (dynamicCameraConfigReceiver != null) {
             try {

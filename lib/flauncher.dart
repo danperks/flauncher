@@ -20,12 +20,14 @@
 import 'package:flauncher/custom_traversal_policy.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/launcher_state.dart';
+import 'package:flauncher/providers/now_playing_service.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
 import 'package:flauncher/widgets/home/app_dock.dart';
 import 'package:flauncher/widgets/home/apps_up_next_page.dart';
 import 'package:flauncher/widgets/home/camera_card.dart';
 import 'package:flauncher/widgets/home/glass_clock_card.dart';
 import 'package:flauncher/widgets/home/hero_marquee.dart';
+import 'package:flauncher/widgets/home/now_playing_card.dart';
 import 'package:flauncher/widgets/launcher_alternative_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -159,19 +161,34 @@ class _FLauncherState extends State<FLauncher> {
         child: HeroDetails(focusNode: _marqueeFocusNode),
       ),
       Positioned(
-        top: 22,
+        top: 20,
         right: 28,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            GlassClockCard(settingsFocusNode: _settingsFocusNode),
-            const SizedBox(height: 12),
-            CameraCard(
-              focusNode: _cameraFocusNode,
-              paused: _showingAllApps,
-            ),
-          ],
+        child: Selector<NowPlayingService, bool>(
+          selector: (_, nowPlaying) => nowPlaying.hasSession,
+          builder: (context, hasNowPlaying, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              GlassClockCard(settingsFocusNode: _settingsFocusNode),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topRight,
+                child: hasNowPlaying
+                    ? const Padding(
+                        padding: EdgeInsets.only(top: 10),
+                        child: NowPlayingCard(),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              SizedBox(height: hasNowPlaying ? 10 : 12),
+              CameraCard(
+                focusNode: _cameraFocusNode,
+                paused: _showingAllApps,
+                compact: hasNowPlaying,
+              ),
+            ],
+          ),
         ),
       ),
       Positioned(

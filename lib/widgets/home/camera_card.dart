@@ -218,15 +218,18 @@ class _RtspVideoViewState extends State<RtspVideoView> {
 /// Hides itself cleanly when disabled or when no camera URL is configured.
 class CameraCard extends StatefulWidget {
   static const double cardWidth = 268;
+  static const double compactCardWidth = 240;
   static const double borderRadius = 16;
 
   final FocusNode focusNode;
   final bool paused;
+  final bool compact;
 
   const CameraCard({
     super.key,
     required this.focusNode,
     required this.paused,
+    this.compact = false,
   });
 
   @override
@@ -303,8 +306,10 @@ class _CameraCardState extends State<CameraCard> with WidgetsBindingObserver {
             borderRadius: CameraCard.borderRadius,
             focusedScale: 1.04,
             onActivate: () => _openFullscreen(context, config.url, config.label),
-            builder: (context, focused) => SizedBox(
-              width: CameraCard.cardWidth,
+            builder: (context, focused) => AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              width: widget.compact ? CameraCard.compactCardWidth : CameraCard.cardWidth,
               child: AspectRatio(
                 aspectRatio: 16 / 9,
                 child: AnimatedContainer(
