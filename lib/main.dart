@@ -36,6 +36,8 @@ import 'flauncher_app.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSize = 120;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 40 << 20;
   initializeDateFormatting();
 
   final sharedPreferences = await SharedPreferences.getInstance();

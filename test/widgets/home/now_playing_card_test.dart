@@ -686,12 +686,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Below-the-fold Page 2 content starts hidden while on Page 1, and zero BackdropFilters exist
+      // Below-the-fold Page 2 content is not mounted while peeking on Page 1, and zero BackdropFilters exist
       expect(find.byType(BackdropFilter), findsNothing);
-      final belowFoldOpacityBefore = tester.widget<Opacity>(
-        find.descendant(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
+      expect(
+        find.descendant(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)),
+        findsNothing,
       );
-      expect(belowFoldOpacityBefore.opacity, 0.0);
 
       // Search bar has autofocus on Page 1
       final searchPillFinder = find.byKey(const Key("hero-search-pill"));
@@ -713,15 +713,15 @@ void main() {
       );
       expect(Focus.of(page2FocusElement).hasFocus, isTrue);
 
-      // Pressing Escape/Back returns to Page 1 Search bar and hides below-the-fold Page 2 content
+      // Pressing Escape/Back returns to Page 1 Search bar and unmounts below-the-fold Page 2 content
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      final belowFoldOpacityReturned = tester.widget<Opacity>(
-        find.descendant(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
+      expect(
+        find.descendant(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)),
+        findsNothing,
       );
-      expect(belowFoldOpacityReturned.opacity, 0.0);
       expect(tester.takeException(), isNull);
     });
   });

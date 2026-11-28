@@ -138,25 +138,52 @@ class AppsUpNextPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Category? effectiveDock = dockCategory;
+    final bool hasPeekingDock = effectiveDock != null && effectiveDock.applications.isNotEmpty;
+
+    if (peekingOnly && hasPeekingDock) {
+      return SingleChildScrollView(
+        controller: scrollController,
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _TopAppsShelf(
+              category: effectiveDock,
+              peekingOnly: true,
+            ),
+          ],
+        ),
+      );
+    }
+
     final AppsService appsService = context.watch<AppsService>();
     final MarqueeService marqueeService = context.watch<MarqueeService>();
 
-    final Category? effectiveDock = dockCategory;
     final List<String> dockPackages = (effectiveDock ?? appsService.dockCategory)?.applications
             .map((app) => app.packageName)
             .toList(growable: false)
         ?? const [];
 
-    final List<App> feedApps = orderFeedApps(
+    final List<App> allFeedApps = orderFeedApps(
       appsService.applications,
       marqueeService.appFeeds,
       dockPackages: dockPackages,
     );
-    final Set<String> feedPackages = feedApps.map((app) => app.packageName).toSet();
-    final List<LauncherSection> filteredSections = filterSectionsExcludingPackages(
+    final Set<String> feedPackages = allFeedApps.map((app) => app.packageName).toSet();
+    final List<LauncherSection> allFilteredSections = filterSectionsExcludingPackages(
       sections,
       feedPackages,
     );
+
+    // Fallback when dockCategory is null/empty while peeking: keep only the first
+    // reachable row mounted so D-pad Down can still focus Page 2 and trigger full mount.
+    final List<App> feedApps = peekingOnly
+        ? (allFeedApps.isNotEmpty ? [allFeedApps.first] : const [])
+        : allFeedApps;
+    final List<LauncherSection> filteredSections = peekingOnly
+        ? (allFeedApps.isEmpty && allFilteredSections.isNotEmpty ? [allFilteredSections.first] : const [])
+        : allFilteredSections;
 
     final Widget belowFold = TickerMode(
       enabled: !peekingOnly,
@@ -643,7 +670,7 @@ class _ProgramCardState extends State<_ProgramCard> {
                         children: [
                           if (program.backdropUri != null)
                             Image(
-                              image: TvArtworkImage.forUri(program.backdropUri!, maxWidth: 640),
+                              image: TvArtworkImage.forUri(program.backdropUri!, maxWidth: 560),
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => const _ArtworkFallback(),
                             )

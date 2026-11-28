@@ -196,7 +196,7 @@ class _DiscoveryCardState extends State<DiscoveryCard> {
                 children: [
                   if (program.backdropUri != null)
                     Image(
-                      image: TvArtworkImage.forUri(program.backdropUri!, maxWidth: 640),
+                      image: TvArtworkImage.forUri(program.backdropUri!, maxWidth: 560),
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const _DiscoveryFallback(),
                     )

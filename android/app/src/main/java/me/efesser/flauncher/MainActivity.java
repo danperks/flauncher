@@ -49,6 +49,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletionService;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
@@ -63,6 +64,12 @@ public class MainActivity extends FlutterActivity
 
     private static final int VOICE_SEARCH_REQUEST_CODE = 4201;
     private static final String KATNISS_PACKAGE = "com.google.android.katniss";
+    private static final int MAX_BANNER_WIDTH = 320;
+    private static final int MAX_ICON_WIDTH = 256;
+
+    private final ConcurrentHashMap<String, byte[]> bannerCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, byte[]> iconCache = new ConcurrentHashMap<>();
+    private ExecutorService backgroundExecutor;
 
     private MethodChannel methodChannel;
     private MethodChannel.Result pendingVoiceSearchResult;
@@ -75,6 +82,8 @@ public class MainActivity extends FlutterActivity
     {
         super.configureFlutterEngine(flutterEngine);
 
+        backgroundExecutor = Executors.newFixedThreadPool(4);
+
         BinaryMessenger messenger = flutterEngine.getDartExecutor().getBinaryMessenger();
 
         rtspPlayerManager = new RtspPlayerManager(this, messenger, flutterEngine.getRenderer());
@@ -84,9 +93,9 @@ public class MainActivity extends FlutterActivity
         methodChannel.setMethodCallHandler((call, result) -> {
             switch (call.method)
             {
-                case "getApplications" -> result.success(getApplications());
-                case "getApplicationBanner" -> result.success(getApplicationBanner(call.arguments()));
-                case "getApplicationIcon" -> result.success(getApplicationIcon(call.arguments()));
+                case "getApplications" -> runInBackground(result, this::getApplications);
+                case "getApplicationBanner" -> runInBackground(result, () -> getApplicationBanner(call.arguments()));
+                case "getApplicationIcon" -> runInBackground(result, () -> getApplicationIcon(call.arguments()));
                 case "applicationExists" -> result.success(applicationExists(call.arguments()));
                 case "launchActivityFromAction" -> result.success(launchActivityFromAction(call.arguments()));
                 case "launchApp" -> result.success(launchApp(call.arguments()));
@@ -175,6 +184,12 @@ public class MainActivity extends FlutterActivity
             } catch (IllegalArgumentException ignored) { }
             dynamicCameraConfigReceiver = null;
         }
+        if (backgroundExecutor != null) {
+            backgroundExecutor.shutdownNow();
+            backgroundExecutor = null;
+        }
+        bannerCache.clear();
+        iconCache.clear();
         super.onDestroy();
     }
 
@@ -287,7 +302,22 @@ public class MainActivity extends FlutterActivity
         return map;
     }
 
+    public void invalidatePackageImageCache(String packageName) {
+        if (packageName != null) {
+            bannerCache.remove(packageName);
+            iconCache.remove(packageName);
+        }
+    }
+
     private byte[] getApplicationBanner(String packageName) {
+        if (packageName == null) {
+            return new byte[0];
+        }
+        byte[] cached = bannerCache.get(packageName);
+        if (cached != null) {
+            return cached;
+        }
+
         byte[] imageBytes = new byte[0];
 
         PackageManager packageManager = getPackageManager();
@@ -296,14 +326,23 @@ public class MainActivity extends FlutterActivity
             Drawable drawable = info.loadBanner(packageManager);
 
             if (drawable != null) {
-                imageBytes = drawableToByteArray(drawable);
+                imageBytes = drawableToByteArray(drawable, MAX_BANNER_WIDTH);
             }
         } catch (PackageManager.NameNotFoundException ignored) { }
 
+        bannerCache.put(packageName, imageBytes);
         return imageBytes;
     }
 
     private byte[] getApplicationIcon(String packageName) {
+        if (packageName == null) {
+            return new byte[0];
+        }
+        byte[] cached = iconCache.get(packageName);
+        if (cached != null) {
+            return cached;
+        }
+
         byte[] imageBytes = new byte[0];
 
         PackageManager packageManager = getPackageManager();
@@ -312,10 +351,11 @@ public class MainActivity extends FlutterActivity
             Drawable drawable = info.loadIcon(packageManager);
 
             if (drawable != null) {
-                imageBytes = drawableToByteArray(drawable);
+                imageBytes = drawableToByteArray(drawable, MAX_ICON_WIDTH);
             }
         } catch (PackageManager.NameNotFoundException ignored) { }
 
+        iconCache.put(packageName, imageBytes);
         return imageBytes;
     }
 
@@ -541,14 +581,20 @@ public class MainActivity extends FlutterActivity
 
     private <T> void runInBackground(MethodChannel.Result result, java.util.concurrent.Callable<T> callable)
     {
-        new Thread(() -> {
+        Runnable task = () -> {
             try {
                 T value = callable.call();
                 runOnUiThread(() -> result.success(value));
             } catch (Exception e) {
                 runOnUiThread(() -> result.error("ERROR", e.getMessage(), null));
             }
-        }).start();
+        };
+        ExecutorService executor = backgroundExecutor;
+        if (executor != null && !executor.isShutdown()) {
+            executor.execute(task);
+        } else {
+            new Thread(task).start();
+        }
     }
 
     private boolean tryStartActivity(Intent intent)
@@ -565,27 +611,54 @@ public class MainActivity extends FlutterActivity
         return success;
     }
 
-    private byte[] drawableToByteArray(Drawable drawable) {
-        if (drawable.getIntrinsicWidth() <= 0 || drawable.getIntrinsicHeight() <= 0) {
+    private byte[] drawableToByteArray(Drawable drawable, int maxWidth) {
+        int intrinsicWidth = drawable.getIntrinsicWidth();
+        int intrinsicHeight = drawable.getIntrinsicHeight();
+        if (intrinsicWidth <= 0 || intrinsicHeight <= 0) {
             return new byte[0];
         }
 
+        int targetWidth = intrinsicWidth;
+        int targetHeight = intrinsicHeight;
+        if (targetWidth > maxWidth) {
+            targetHeight = Math.max(1, Math.round(intrinsicHeight * (maxWidth / (float) intrinsicWidth)));
+            targetWidth = maxWidth;
+        }
+
         Bitmap bitmap;
-        if (drawable instanceof BitmapDrawable bitmapDrawable) {
-            bitmap = bitmapDrawable.getBitmap();
+        boolean recycleBitmap = false;
+        if (drawable instanceof BitmapDrawable bitmapDrawable && bitmapDrawable.getBitmap() != null) {
+            Bitmap source = bitmapDrawable.getBitmap();
+            if (source.getWidth() > maxWidth) {
+                int scaledHeight = Math.max(1, Math.round(source.getHeight() * (maxWidth / (float) source.getWidth())));
+                bitmap = Bitmap.createScaledBitmap(source, maxWidth, scaledHeight, true);
+                recycleBitmap = (bitmap != source);
+            } else {
+                bitmap = source;
+            }
         }
         else {
-            bitmap = drawableToBitmap(drawable);
+            bitmap = drawableToBitmap(drawable, targetWidth, targetHeight);
+            recycleBitmap = true;
         }
+
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 85, stream);
+        } else {
+            //noinspection deprecation
+            bitmap.compress(Bitmap.CompressFormat.WEBP, 85, stream);
+        }
+        if (recycleBitmap) {
+            bitmap.recycle();
+        }
         return stream.toByteArray();
     }
 
-    Bitmap drawableToBitmap(Drawable drawable) {
+    Bitmap drawableToBitmap(Drawable drawable, int width, int height) {
         Bitmap bitmap = Bitmap.createBitmap(
-                drawable.getIntrinsicWidth(),
-                drawable.getIntrinsicHeight(),
+                width,
+                height,
                 Bitmap.Config.ARGB_8888);
 
         Canvas canvas = new Canvas(bitmap);

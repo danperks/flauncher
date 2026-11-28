@@ -814,7 +814,7 @@ class _CinemetaCardState extends State<_CinemetaCard> {
                       fit: StackFit.expand,
                       children: [
                         Image(
-                          image: TvArtworkImage.forUri(item.backdropUri, maxWidth: 640),
+                          image: TvArtworkImage.forUri(item.backdropUri, maxWidth: 560),
                           fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) {
                             if (item.posterUri != null) {

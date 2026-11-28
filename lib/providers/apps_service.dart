@@ -47,10 +47,13 @@ class AppsService extends ChangeNotifier
   final FLauncherDatabase _database;
 
   bool _initialized = false;
+  bool _disposed = false;
 
   List<LauncherSection> _launcherSections = List.empty(growable: true);
   Map<String, App> _applications = Map();
   Map<int, Category> _categoriesById = Map();
+  final Map<String, Future<Uint8List>> _bannerCache = {};
+  final Map<String, Future<Uint8List>> _iconCache = {};
 
   bool get initialized => _initialized;
 
@@ -72,13 +75,62 @@ class AppsService extends ChangeNotifier
     _init();
   }
 
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
   Future<void> _init() async {
-    await _refreshState(shouldNotifyListeners: false);
+    final results = await Future.wait([
+      _database.getApplications(),
+      _database.getAppsCategories(),
+      _database.getCategories(),
+      _database.getLauncherSpacers(),
+    ]);
+    if (_disposed) {
+      return;
+    }
+
+    final List<App> appsFromDatabase = results[0] as List<App>;
+    final List<AppCategory> appsCategories = results[1] as List<AppCategory>;
+    final List<Category> categories = results[2] as List<Category>;
+    final List<LauncherSpacer> spacers = results[3] as List<LauncherSpacer>;
+
+    if (!_database.wasCreated && appsFromDatabase.isNotEmpty) {
+      _applyDatabaseState(
+        appsFromDatabase: appsFromDatabase,
+        appsCategories: appsCategories,
+        categories: categories,
+        spacers: spacers,
+      );
+      _registerAppsChangedListener();
+      _initialized = true;
+      notifyListeners();
+      unawaited(_reconcileSystemApps());
+      return;
+    }
+
+    await _reconcileSystemApps(forceApply: true, notifyIfChanged: false);
+    if (_disposed) {
+      return;
+    }
     if (_database.wasCreated) {
       await _initDefaultCategories();
     }
+    if (_disposed) {
+      return;
+    }
+    _registerAppsChangedListener();
+    _initialized = true;
+    notifyListeners();
+  }
 
+  void _registerAppsChangedListener() {
     _fLauncherChannel.addAppsChangedListener((event) async {
+      if (_disposed) {
+        return;
+      }
       switch (event["action"]) {
         case "PACKAGE_ADDED":
         case "PACKAGE_CHANGED":
@@ -86,6 +138,7 @@ class AppsService extends ChangeNotifier
           await _database.persistApps([_buildAppCompanion(applicationInfo)]);
 
           App application = App.fromSystem(applicationInfo);
+          _evictAppImageCache(application.packageName);
           _applications[application.packageName] = application;
           break;
         case "PACKAGES_AVAILABLE":
@@ -94,12 +147,14 @@ class AppsService extends ChangeNotifier
 
           for (Map<dynamic, dynamic> applicationInfo in applicationsInfo) {
             App application = App.fromSystem(applicationInfo);
+            _evictAppImageCache(application.packageName);
             _applications[application.packageName] = application;
           }
           break;
         case "PACKAGE_REMOVED":
           String packageName = event['packageName'];
           await _database.deleteApps([packageName]);
+          _evictAppImageCache(packageName);
 
           App? application = _applications.remove(packageName);
 
@@ -114,11 +169,15 @@ class AppsService extends ChangeNotifier
           break;
       }
 
-      notifyListeners();
+      if (!_disposed) {
+        notifyListeners();
+      }
     });
+  }
 
-    _initialized = true;
-    notifyListeners();
+  void _evictAppImageCache(String packageName) {
+    _bannerCache.remove(packageName);
+    _iconCache.remove(packageName);
   }
 
   AppsCompanion _buildAppCompanion(dynamic data) {
@@ -173,45 +232,13 @@ class AppsService extends ChangeNotifier
     });
   }
 
-  Future<void> _refreshState({bool shouldNotifyListeners = true}) async {
-    Future<List<App>> appsFromDatabaseFuture = _database.getApplications();
-    Future<List<AppCategory>> appsCategoriesFuture = _database.getAppsCategories();
-    Future<List<Category>> categoriesFuture = _database.getCategories();
-    Future<List<LauncherSpacer>> spacersFuture = _database.getLauncherSpacers();
-    List<Map<dynamic, dynamic>> appsFromSystem = await _fLauncherChannel.getApplications();
-    Iterable<MapEntry<String, Tuple2<Map, AppsCompanion>>> appEntries = appsFromSystem.map(
-            (appFromSystem) => new MapEntry(appFromSystem['packageName'], Tuple2(appFromSystem, _buildAppCompanion(appFromSystem))));
-    Map<String, Tuple2<Map, AppsCompanion>> appsFromSystemByPackageName = Map.fromEntries(appEntries);
-
-    List<App> appsFromDatabase = await appsFromDatabaseFuture;
-    final Iterable<App> appsRemovedFromSystem = appsFromDatabase
-        .where((app) => !appsFromSystemByPackageName.containsKey(app.packageName));
-
-    final List<String> uninstalledApplications = [];
-    for (App app in appsRemovedFromSystem) {
-      String packageName = app.packageName;
-
-      // TODO: Is this really necessary? Can't we get this information from the getApplications method?
-      bool appExists = await _fLauncherChannel.applicationExists(packageName);
-      if (!appExists) {
-        uninstalledApplications.add(packageName);
-      }
-    }
-
-    await _database.transaction(() async {
-      await _database.persistApps(appsFromSystemByPackageName.values.map((tuple) => tuple.item2));
-      await _database.deleteApps(uninstalledApplications);
-    });
-
-    appsFromDatabaseFuture = _database.getApplications();
-
-    await Future.wait([appsFromDatabaseFuture, appsCategoriesFuture, categoriesFuture, spacersFuture]);
-
-    appsFromDatabase = await appsFromDatabaseFuture;
-    List<AppCategory> appsCategories = await appsCategoriesFuture;
-    List<Category> categories = await categoriesFuture;
-    List<LauncherSpacer> spacers = await spacersFuture;
-
+  void _applyDatabaseState({
+    required List<App> appsFromDatabase,
+    required List<AppCategory> appsCategories,
+    required List<Category> categories,
+    required List<LauncherSpacer> spacers,
+    Map<String, Map>? systemAppsByPackage,
+  }) {
     _categoriesById = Map.fromEntries(categories.map((category) => MapEntry(category.id, category)));
     _applications = Map.fromEntries(appsFromDatabase.map((application) => MapEntry(application.packageName, application)));
 
@@ -221,7 +248,7 @@ class AppsService extends ChangeNotifier
     _launcherSections.sort((ls0, ls1) => ls0.order.compareTo(ls1.order));
 
     for (App application in _applications.values) {
-      Map? applicationFromSystem = appsFromSystemByPackageName[application.packageName]?.item1;
+      Map? applicationFromSystem = systemAppsByPackage?[application.packageName];
 
       if (applicationFromSystem != null) {
         if (applicationFromSystem.containsKey('action')) {
@@ -249,9 +276,118 @@ class AppsService extends ChangeNotifier
     for (Category category in _categoriesById.values) {
       sortCategory(category);
     }
+  }
 
-    if (shouldNotifyListeners) {
-      notifyListeners();
+  Future<void> _reconcileSystemApps({
+    bool forceApply = false,
+    bool notifyIfChanged = true,
+  }) async {
+    final List<Map<dynamic, dynamic>> appsFromSystem = await _fLauncherChannel.getApplications();
+    if (_disposed) {
+      return;
+    }
+
+    final Map<String, Tuple2<Map, AppsCompanion>> appsFromSystemByPackageName = Map.fromEntries(
+      appsFromSystem.map(
+        (appFromSystem) => MapEntry(
+          appFromSystem['packageName'] as String,
+          Tuple2(appFromSystem, _buildAppCompanion(appFromSystem)),
+        ),
+      ),
+    );
+
+    final List<App> appsFromDatabase = await _database.getApplications();
+    if (_disposed) {
+      return;
+    }
+    final Map<String, App> appsFromDbByPackage = {
+      for (final App app in appsFromDatabase) app.packageName: app,
+    };
+
+    final Iterable<App> appsRemovedFromSystem = appsFromDatabase
+        .where((app) => !appsFromSystemByPackageName.containsKey(app.packageName));
+
+    final List<String> uninstalledApplications = [];
+    for (App app in appsRemovedFromSystem) {
+      String packageName = app.packageName;
+      bool appExists = await _fLauncherChannel.applicationExists(packageName);
+      if (_disposed) {
+        return;
+      }
+      if (!appExists) {
+        uninstalledApplications.add(packageName);
+      }
+    }
+
+    final List<AppsCompanion> appsToPersist = [];
+    final List<String> updatedPackages = [];
+    for (final entry in appsFromSystemByPackageName.entries) {
+      final App? existing = appsFromDbByPackage[entry.key];
+      final AppsCompanion companion = entry.value.item2;
+      if (existing == null ||
+          existing.name != companion.name.value ||
+          existing.version != companion.version.value) {
+        appsToPersist.add(companion);
+        if (existing != null) {
+          updatedPackages.add(entry.key);
+        }
+      }
+    }
+
+    final bool dbChanged = appsToPersist.isNotEmpty || uninstalledApplications.isNotEmpty;
+    if (dbChanged) {
+      await _database.transaction(() async {
+        if (appsToPersist.isNotEmpty) {
+          await _database.persistApps(appsToPersist);
+        }
+        if (uninstalledApplications.isNotEmpty) {
+          await _database.deleteApps(uninstalledApplications);
+        }
+      });
+      for (final pkg in updatedPackages) {
+        _evictAppImageCache(pkg);
+      }
+      for (final pkg in uninstalledApplications) {
+        _evictAppImageCache(pkg);
+      }
+    }
+
+    final Map<String, Map> systemAppsByPackage = {
+      for (final entry in appsFromSystemByPackageName.entries) entry.key: entry.value.item1,
+    };
+
+    if (dbChanged || forceApply) {
+      final results = await Future.wait([
+        _database.getApplications(),
+        _database.getAppsCategories(),
+        _database.getCategories(),
+        _database.getLauncherSpacers(),
+      ]);
+      if (_disposed) {
+        return;
+      }
+      _applyDatabaseState(
+        appsFromDatabase: results[0] as List<App>,
+        appsCategories: results[1] as List<AppCategory>,
+        categories: results[2] as List<Category>,
+        spacers: results[3] as List<LauncherSpacer>,
+        systemAppsByPackage: systemAppsByPackage,
+      );
+      if (notifyIfChanged && !_disposed) {
+        notifyListeners();
+      }
+    } else {
+      for (final App application in _applications.values) {
+        final Map? applicationFromSystem = systemAppsByPackage[application.packageName];
+        if (applicationFromSystem != null) {
+          if (applicationFromSystem.containsKey('action')) {
+            application.action = applicationFromSystem['action'];
+          }
+          if (applicationFromSystem.containsKey('sideloaded')) {
+            application.sideloaded = applicationFromSystem['sideloaded'];
+          }
+        }
+      }
     }
   }
 
@@ -267,11 +403,23 @@ class AppsService extends ChangeNotifier
   }
 
   Future<Uint8List> getAppBanner(String packageName) {
-    return _fLauncherChannel.getApplicationBanner(packageName);
+    return _bannerCache.putIfAbsent(
+      packageName,
+      () => _fLauncherChannel.getApplicationBanner(packageName).onError((error, stackTrace) {
+        _bannerCache.remove(packageName);
+        Error.throwWithStackTrace(error!, stackTrace);
+      }),
+    );
   }
 
   Future<Uint8List> getAppIcon(String packageName) {
-    return _fLauncherChannel.getApplicationIcon(packageName);
+    return _iconCache.putIfAbsent(
+      packageName,
+      () => _fLauncherChannel.getApplicationIcon(packageName).onError((error, stackTrace) {
+        _iconCache.remove(packageName);
+        Error.throwWithStackTrace(error!, stackTrace);
+      }),
+    );
   }
 
   Future<void> launchApp(App app) {

@@ -541,6 +541,11 @@ void main() {
       await tester.pump();
       expect(focusOfKey(const Key("discovery-card")).hasFocus, isTrue);
 
+      // On Page 1 (peekingOnly == true), Page 2 catalog rows & TV Applications are not mounted
+      expect(find.byKey(const ValueKey("feed-row:com.stremio.one")), findsNothing);
+      expect(find.byKey(const ValueKey("feed-row:com.netflix.ninja")), findsNothing);
+      expect(find.text("TV Applications"), findsNothing);
+
       // Down from Widgets Row -> focuses peeking Apps row and slides Page 2 to full screen (top == 0)
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
@@ -552,8 +557,25 @@ void main() {
         find.descendant(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
       );
       expect(belowFoldOpacity.opacity, 1.0);
+      expect(find.byKey(const ValueKey("feed-row:com.stremio.one")), findsOneWidget);
+      expect(find.byKey(const ValueKey("feed-row:com.netflix.ninja")), findsOneWidget);
+      expect(find.text("TV Applications"), findsOneWidget);
 
-      // Back / Escape on Page 2 -> slides back to Page 1 and focuses Search bar
+      // Down from peeking Apps row -> moves focus into first Page 2 catalog row
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final stremioRowFocus = Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(const ValueKey("feed-row:com.stremio.one")),
+            matching: find.byType(GestureDetector),
+          ).first,
+        ),
+      );
+      expect(stremioRowFocus.hasFocus, isTrue);
+
+      // Back / Escape on Page 2 -> slides back to Page 1, focuses Search bar, and unmounts below-the-fold rows
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
@@ -561,6 +583,8 @@ void main() {
       expect(focusOfKey(const Key("hero-search-pill")).hasFocus, isTrue);
       final page2TopReturned = tester.getTopLeft(find.byKey(const Key("peeking-apps-shelf"))).dy;
       expect(page2TopReturned, closeTo(450, 1.0));
+      expect(find.byKey(const ValueKey("feed-row:com.stremio.one")), findsNothing);
+      expect(find.text("TV Applications"), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

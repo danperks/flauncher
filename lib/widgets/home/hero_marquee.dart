@@ -54,7 +54,7 @@ class HeroBackdrop extends StatelessWidget {
       if (items.isNotEmpty) {
         final TvProgram upcoming = items[(marquee.currentIndex + 1) % items.length];
         if (upcoming.backdropUri != null) {
-          precacheImage(TvArtworkImage.forUri(upcoming.backdropUri!), context, onError: (_, __) {});
+          precacheImage(TvArtworkImage.forUri(upcoming.backdropUri!, maxWidth: 960), context, onError: (_, __) {});
         }
         if (upcoming.logoUri != null) {
           precacheImage(TvArtworkImage.forUri(upcoming.logoUri!, maxWidth: 840), context, onError: (_, __) {});
@@ -77,7 +77,7 @@ class HeroBackdrop extends StatelessWidget {
                 ? const SizedBox.expand(key: ValueKey("no-backdrop"))
                 : Image(
                     key: ValueKey(program.backdropUri),
-                    image: TvArtworkImage.forUri(program.backdropUri!),
+                    image: TvArtworkImage.forUri(program.backdropUri!, maxWidth: 960),
                     fit: BoxFit.cover,
                     alignment: Alignment.center,
                     errorBuilder: (_, __, ___) => const SizedBox.expand(),

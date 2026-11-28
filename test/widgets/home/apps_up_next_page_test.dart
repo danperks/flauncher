@@ -291,4 +291,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(leadingNode.hasFocus, isTrue);
   });
+
+  testWidgets("AppsUpNextPage omits below-the-fold catalog rows & AppsGrid while peekingOnly with dockCategory", (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = 0.25;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    final stremio = _app("com.stremio.one", "Stremio");
+    final netflix = _app("com.netflix.ninja", "Netflix");
+    final plex = _app("com.plexapp.android", "Plex");
+
+    final dock = Category.withApplications(
+      id: 0,
+      name: "Favorites",
+      type: CategoryType.row,
+      applications: [stremio],
+    );
+    final tvApps = Category.withApplications(
+      id: 1,
+      name: "TV Applications",
+      type: CategoryType.grid,
+      applications: [plex],
+    );
+
+    final appsService = _FakeAppsService([stremio, netflix, plex]);
+    final marqueeService = _FakeMarqueeService({
+      stremio.packageName: [_program(stremio.packageName, id: 1, title: "Show 1")],
+      netflix.packageName: [_program(netflix.packageName, id: 2, title: "Movie 2")],
+    });
+    final settingsService = _FakeSettingsService();
+    final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
+
+    Widget buildPage({required bool peekingOnly}) => MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppsService>.value(value: appsService),
+        ChangeNotifierProvider<MarqueeService>.value(value: marqueeService),
+        ChangeNotifierProvider<SettingsService>.value(value: settingsService),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: AppsUpNextPage(
+            dockCategory: dock,
+            peekingOnly: peekingOnly,
+            sections: [tvApps],
+            scrollController: scrollController,
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(buildPage(peekingOnly: true));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key("peeking-apps-shelf")), findsOneWidget);
+    expect(find.byKey(const ValueKey("feed-row:com.stremio.one")), findsNothing);
+    expect(find.byKey(const ValueKey("feed-row:com.netflix.ninja")), findsNothing);
+    expect(find.byType(AppsGrid), findsNothing);
+
+    await tester.pumpWidget(buildPage(peekingOnly: false));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey("feed-row:com.stremio.one")), findsOneWidget);
+    expect(find.byKey(const ValueKey("feed-row:com.netflix.ninja")), findsOneWidget);
+    expect(find.byType(AppsGrid), findsOneWidget);
+  });
 }

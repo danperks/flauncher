@@ -49,6 +49,7 @@ public class LauncherAppsEventStreamHandler implements EventChannel.StreamHandle
 
         @Override
         public void onPackageRemoved(String packageName, UserHandle user) {
+            _activity.invalidatePackageImageCache(packageName);
             _eventSink.success(Map.of(
                     "action", "PACKAGE_REMOVED",
                     "packageName", packageName));
@@ -56,6 +57,7 @@ public class LauncherAppsEventStreamHandler implements EventChannel.StreamHandle
 
         @Override
         public void onPackageAdded(String packageName, UserHandle user) {
+            _activity.invalidatePackageImageCache(packageName);
             Map<String, Serializable> application = _activity.getApplication(packageName);
 
             if (!application.isEmpty()) {
@@ -67,6 +69,7 @@ public class LauncherAppsEventStreamHandler implements EventChannel.StreamHandle
 
         @Override
         public void onPackageChanged(String packageName, UserHandle user) {
+            _activity.invalidatePackageImageCache(packageName);
             Map<String, Serializable> application = _activity.getApplication(packageName);
 
             if (!application.isEmpty()) {
@@ -81,6 +84,7 @@ public class LauncherAppsEventStreamHandler implements EventChannel.StreamHandle
             List<Map<String, Serializable>> applications = new ArrayList<>(packageNames.length);
 
             for (String name : packageNames) {
+                _activity.invalidatePackageImageCache(name);
                 Map<String, Serializable> application = _activity.getApplication(name);
 
                 if (!application.isEmpty()) {
@@ -97,6 +101,9 @@ public class LauncherAppsEventStreamHandler implements EventChannel.StreamHandle
 
         @Override
         public void onPackagesUnavailable(String[] packageNames, UserHandle user, boolean replacing) {
+            for (String name : packageNames) {
+                _activity.invalidatePackageImageCache(name);
+            }
         }
     }
 }

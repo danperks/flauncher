@@ -29,6 +29,7 @@ import 'package:flutter/widgets.dart';
 class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
   static const Duration rotationInterval = Duration(seconds: 12);
   static const Duration _refreshInterval = Duration(minutes: 10);
+  static const Duration _defaultColdStartNetworkDelay = Duration(milliseconds: 600);
   static const int _enrichLookahead = 6;
 
   final FLauncherChannel _fLauncherChannel;
@@ -36,6 +37,7 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
   final AppsService _appsService;
   final StreamingCatalogsService _streamingCatalogsService;
   final MarqueeMetadataEnricher _metadataEnricher;
+  final Duration _coldStartNetworkDelay;
 
   MarqueeCatalog _providerCatalog = MarqueeCatalog.empty;
   MarqueeCatalog _catalog = MarqueeCatalog.empty;
@@ -45,9 +47,11 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
   bool _hasPermission = true;
   bool _permissionRequested = false;
   bool _disposed = false;
+  bool _deferExternalNetwork = true;
   int _currentIndex = 0;
   Timer? _rotationTimer;
   Timer? _refreshTimer;
+  Timer? _networkDeferTimer;
   Future<void>? _pendingRefresh;
   Future<void>? _pendingCatalogRefresh;
 
@@ -66,8 +70,11 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
     this._appsService, [
     StreamingCatalogsService? streamingCatalogsService,
     MarqueeMetadataEnricher? metadataEnricher,
+    Duration coldStartNetworkDelay = _defaultColdStartNetworkDelay,
   ])  : _streamingCatalogsService = streamingCatalogsService ?? StreamingCatalogsService(),
-        _metadataEnricher = metadataEnricher ?? MarqueeMetadataEnricher() {
+        _metadataEnricher = metadataEnricher ?? MarqueeMetadataEnricher(),
+        _coldStartNetworkDelay = coldStartNetworkDelay,
+        _deferExternalNetwork = coldStartNetworkDelay > Duration.zero {
     _settingsService.addListener(_applySettings);
     _appsService.addListener(_applySettings);
     WidgetsBinding.instance.addObserver(this);
@@ -83,6 +90,7 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _rotationTimer?.cancel();
     _refreshTimer?.cancel();
+    _networkDeferTimer?.cancel();
     super.dispose();
   }
 
@@ -141,14 +149,6 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
 
     _rebuildAppFeeds(installedPackages);
 
-    if (_appsService.initialized &&
-        _streamingCatalogsService.needsRefresh(
-          installedPackages,
-          excludePackages: _catalog.programsByPackage.keys.toSet(),
-        )) {
-      unawaited(_refreshStreamingCatalogs(installedPackages));
-    }
-
     final int previousIndex = previous == null
         ? -1
         : _items.indexWhere((item) => item.sourceId == previous.sourceId && item.id == previous.id);
@@ -156,6 +156,36 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
 
     _restartRotation();
     notifyListeners();
+
+    if (_deferExternalNetwork) {
+      if (_appsService.initialized || _items.isNotEmpty) {
+        _networkDeferTimer ??= Timer(_coldStartNetworkDelay, _onColdStartDelayElapsed);
+      }
+    } else {
+      _scheduleExternalNetworkWork(installedPackages);
+    }
+  }
+
+  void _onColdStartDelayElapsed() {
+    _networkDeferTimer = null;
+    _deferExternalNetwork = false;
+    if (_disposed) {
+      return;
+    }
+    final Set<String> installedPackages = _appsService.initialized
+        ? _appsService.applications.where((app) => !app.hidden).map((app) => app.packageName).toSet()
+        : const {};
+    _scheduleExternalNetworkWork(installedPackages);
+  }
+
+  void _scheduleExternalNetworkWork(Set<String> installedPackages) {
+    if (_appsService.initialized &&
+        _streamingCatalogsService.needsRefresh(
+          installedPackages,
+          excludePackages: _catalog.programsByPackage.keys.toSet(),
+        )) {
+      unawaited(_refreshStreamingCatalogs(installedPackages));
+    }
     unawaited(_enrichUpcomingItems());
   }
 
