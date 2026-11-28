@@ -39,11 +39,13 @@ public class QuickSettingsKeyService extends AccessibilityService {
             "com.google.android.apps.tv.launcherx.home.HomeActivity";
     private static final String LAUNCHERX_VANILLA_HOME_ACTIVITY =
             "com.google.android.apps.tv.launcherx.home.VanillaModeHomeActivity";
-    private static final String TOGGLE_PANEL_ACTION =
-            "android.app.action.TOGGLE_NOTIFICATION_HANDLER_PANEL";
+    private static final String LAUNCHERX_DASHBOARD_ACTIVITY =
+            "com.google.android.apps.tv.launcherx.dashboard.DashboardHandler";
+    private static final String SYSTEM_UI_PACKAGE = "com.android.systemui";
     private static final long HOME_REDIRECT_DEBOUNCE_MS = 300L;
 
     private long lastHomeRedirectUptimeMs = 0L;
+    private volatile boolean dashboardVisible = false;
 
     private static boolean isQuickSettingsKey(int keyCode) {
         return keyCode == KeyEvent.KEYCODE_SETTINGS
@@ -62,7 +64,15 @@ public class QuickSettingsKeyService extends AccessibilityService {
         }
         CharSequence pkg = event.getPackageName();
         CharSequence cls = event.getClassName();
-        if (pkg == null || !LAUNCHERX_PACKAGE.contentEquals(pkg) || !isLauncherXHomeActivity(cls)) {
+        if (pkg == null || SYSTEM_UI_PACKAGE.contentEquals(pkg)) {
+            return;
+        }
+
+        dashboardVisible = LAUNCHERX_PACKAGE.contentEquals(pkg)
+                && cls != null
+                && LAUNCHERX_DASHBOARD_ACTIVITY.contentEquals(cls);
+
+        if (!LAUNCHERX_PACKAGE.contentEquals(pkg) || !isLauncherXHomeActivity(cls)) {
             return;
         }
 
@@ -71,6 +81,7 @@ public class QuickSettingsKeyService extends AccessibilityService {
             return;
         }
         lastHomeRedirectUptimeMs = now;
+        dashboardVisible = false;
         Log.i(TAG, "Redirecting Google TV Home (" + cls + ") back to FLauncher");
         launchFLauncherHome();
     }
@@ -107,13 +118,17 @@ public class QuickSettingsKeyService extends AccessibilityService {
     }
 
     private void toggleGoogleQuickSettings() {
-        Intent togglePanel = new Intent(TOGGLE_PANEL_ACTION)
-                .setPackage(LAUNCHERX_PACKAGE)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(togglePanel);
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to toggle Google TV Quick Settings, falling back to Android Settings", e);
+        if (dashboardVisible) {
+            dashboardVisible = false;
+            Log.i(TAG, "Dismissing Google TV Quick Settings via GLOBAL_ACTION_BACK");
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            return;
+        }
+
+        boolean ok = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+        Log.i(TAG, "performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) -> " + ok);
+        if (!ok) {
+            Log.w(TAG, "GLOBAL_ACTION_NOTIFICATIONS failed, falling back to Android Settings");
             try {
                 startActivity(new Intent(Settings.ACTION_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
