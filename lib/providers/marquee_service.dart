@@ -112,7 +112,10 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
     _catalog = _appsService.initialized
         ? _providerCatalog.restrictedTo(_appsService.applications.map((app) => app.packageName).toSet())
         : MarqueeCatalog.empty;
-    _items = _catalog.programsExcluding(_settingsService.marqueeDisabledSources);
+    _items = _catalog.programsForMarquee(
+      disabledSourceIds: _settingsService.marqueeDisabledSources,
+      enabledSourceIds: _settingsService.marqueeEnabledSources,
+    );
 
     final int previousIndex = previous == null
         ? -1

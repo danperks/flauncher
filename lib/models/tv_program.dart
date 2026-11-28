@@ -28,13 +28,21 @@ const int _reviewRatingStylePercentage = 2;
 enum TvProgramKind { preview, watchNext }
 
 class MarqueeSource {
+  static const Set<String> _lowSignalPackages = {
+    "com.google.android.videos",
+    "com.tubitv",
+    "com.tcl.partnercustomizer",
+  };
+
   final String id;
   final String packageName;
   final TvProgramKind kind;
 
   /// The preview channel display name; null for Watch Next.
   final String? channelName;
+  final String? channelKey;
   final int programCount;
+  final bool enabledByDefault;
 
   const MarqueeSource({
     required this.id,
@@ -42,11 +50,55 @@ class MarqueeSource {
     required this.kind,
     required this.channelName,
     required this.programCount,
+    this.channelKey,
+    this.enabledByDefault = true,
   });
 
   static String previewSourceId(String packageName, String channelName) => "channel:$packageName/$channelName";
 
   static String watchNextSourceId(String packageName) => "watch_next:$packageName";
+
+  /// Returns false for low-signal / promo channels that should be excluded from the
+  /// Marquee carousel by default (users can still opt in via Settings → Marquee).
+  static bool isDefaultEnabled({
+    required String packageName,
+    required TvProgramKind kind,
+    String? channelName,
+    String? channelKey,
+  }) {
+    if (kind == TvProgramKind.watchNext) {
+      return true;
+    }
+
+    if (_lowSignalPackages.contains(packageName) || packageName.contains("partnercustomizer")) {
+      return false;
+    }
+
+    final String key = (channelKey ?? "").toLowerCase();
+    final String name = (channelName ?? "").toLowerCase();
+
+    if (packageName == TvProgram.youtubePackage) {
+      return key == "yt_158" || name.contains("recommended");
+    }
+
+    if (packageName == TvProgram.stremioPackage) {
+      if (key == "library_channel_channel" || name.contains("library - channels")) {
+        return false;
+      }
+      return true;
+    }
+
+    if (name.contains("featured") ||
+        name.contains("selected") ||
+        name.contains("sponsored") ||
+        name.contains("top-selling") ||
+        name.contains("top selling") ||
+        name.contains("promo")) {
+      return false;
+    }
+
+    return true;
+  }
 }
 
 class TvProgram {
@@ -54,10 +106,15 @@ class TvProgram {
   static const String itvxPackage = "air.ITVMobilePlayer";
   static const String youtubePackage = "com.google.android.youtube.tv";
   static const String netflixPackage = "com.netflix.ninja";
+  static const String bbcIplayerPackage = "bbc.iplayer.android";
+  static const String disneyPlusPackage = "com.disney.disneyplus";
+  static const String primeVideoPackage = "com.amazon.amazonvideo.livingroom";
+  static const String channel4Package = "com.channel4.ondemand";
 
   final int id;
   final String sourceId;
   final String packageName;
+  final String? launchPackageName;
   final TvProgramKind kind;
   final String? channelName;
   final String? channelKey;
@@ -66,6 +123,7 @@ class TvProgram {
   final String? author;
   final String? description;
   final String? backdropUri;
+  final String? logoUri;
   final List<String> genres;
   final int? durationMillis;
   final String? releaseYear;
@@ -82,6 +140,7 @@ class TvProgram {
     required this.id,
     required this.sourceId,
     required this.packageName,
+    this.launchPackageName,
     required this.kind,
     required this.title,
     this.channelName,
@@ -90,6 +149,7 @@ class TvProgram {
     this.author,
     this.description,
     this.backdropUri,
+    this.logoUri,
     this.genres = const [],
     this.durationMillis,
     this.releaseYear,
@@ -102,6 +162,61 @@ class TvProgram {
     this.weight = 0,
     this.lastEngagement = 0,
   });
+
+  bool get isStreamingCatalog => sourceId.startsWith("catalog:");
+
+  /// Builds a program from a Stremio addon catalog `meta` entry (e.g. Streaming Catalogs),
+  /// deep-linking straight into Stremio while grouping under [packageName].
+  static TvProgram? fromStreamingCatalogMeta(
+    Map<dynamic, dynamic> meta, {
+    required String packageName,
+    required String catalogId,
+    String? channelName,
+  }) {
+    final String? imdbId = _string(meta["id"]) ?? _string(meta["imdb_id"]);
+    final String? title = _string(meta["name"]);
+    final String? type = _string(meta["type"]);
+    if (imdbId == null || !imdbId.startsWith("tt") || title == null || (type != "movie" && type != "series")) {
+      return null;
+    }
+
+    final String rawBackdrop = _string(meta["background"])
+        ?? "https://images.metahub.space/background/large/$imdbId/img";
+    final String backdropUri = highResolutionArtwork(rawBackdrop);
+    final String logoUri = _string(meta["logo"])
+        ?? "https://images.metahub.space/logo/medium/$imdbId/img";
+
+    final String? releaseYear = _releaseYear(_string(meta["releaseInfo"]))
+        ?? _releaseYear(_string(meta["year"]))
+        ?? _releaseYear(_string(meta["released"]));
+
+    final String? rawRating = _string(meta["imdbRating"]);
+    final String? reviewRating = (rawRating != null && double.tryParse(rawRating) != null) ? rawRating : null;
+
+    final List<String> genres = (meta["genres"] is List ? meta["genres"] as List : (meta["genre"] is List ? meta["genre"] as List : const []))
+        .whereType<String>()
+        .map((g) => g.trim())
+        .where((g) => g.isNotEmpty)
+        .toList(growable: false);
+
+    return TvProgram(
+      id: imdbId.hashCode,
+      sourceId: "catalog:$packageName/$catalogId",
+      packageName: packageName,
+      launchPackageName: stremioPackage,
+      kind: TvProgramKind.preview,
+      channelName: channelName,
+      channelKey: catalogId,
+      title: title,
+      description: _string(meta["description"]),
+      backdropUri: backdropUri,
+      logoUri: logoUri,
+      genres: genres,
+      releaseYear: releaseYear,
+      reviewRating: reviewRating,
+      intentUri: "stremio:///detail/$type/$imdbId",
+    );
+  }
 
   /// Builds a program from a raw TvProvider row, or returns null when it can't be featured.
   static TvProgram? fromProviderRow(
@@ -151,8 +266,18 @@ class TvProgram {
     );
   }
 
-  /// Compact 1-line subtitle for horizontal media cards ("S1 E2", YouTube channel, etc.).
+  /// Compact 1-line subtitle for horizontal media cards ("S1 E2", YouTube channel, "2024 · ★ 7.9", etc.).
   String? get cardSubtitle {
+    if (isStreamingCatalog) {
+      final List<String> parts = [
+        if (releaseYear != null) releaseYear!,
+        if (reviewRating != null) "★ $reviewRating",
+      ];
+      if (parts.isNotEmpty) {
+        return parts.join(" · ");
+      }
+      return genres.isNotEmpty ? genres.first : null;
+    }
     if (seasonNumber != null || episodeNumber != null) {
       final String ep = [
         if (seasonNumber != null) "S$seasonNumber",
@@ -301,10 +426,16 @@ class MarqueeCatalog {
   final List<MarqueeSource> sources;
   final List<TvProgram> programs;
   final Map<String, List<TvProgram>> programsByPackage;
+  final Map<String, List<TvProgram>> _programsBySource;
 
-  const MarqueeCatalog(this.sources, this.programs, [this.programsByPackage = const {}]);
+  const MarqueeCatalog(
+    this.sources,
+    this.programs, [
+    this.programsByPackage = const {},
+    this._programsBySource = const {},
+  ]);
 
-  static const MarqueeCatalog empty = MarqueeCatalog([], [], {});
+  static const MarqueeCatalog empty = MarqueeCatalog([], [], {}, {});
 
   /// Groups raw TvProvider rows into sources and interleaves their programs so a single app
   /// doesn't dominate the marquee. Recent Watch Next entries come first.
@@ -356,16 +487,47 @@ class MarqueeCatalog {
       rawByPackage.putIfAbsent(program.packageName, () => []).add(program);
     }
 
-    final List<MarqueeSource> sources = bySource.values.map((programs) => MarqueeSource(
-      id: programs.first.sourceId,
-      packageName: programs.first.packageName,
-      kind: programs.first.kind,
-      channelName: programs.first.channelName,
-      programCount: programs.length,
-    )).toList();
+    final List<MarqueeSource> sources = bySource.values.map((programs) {
+      final TvProgram first = programs.first;
+      return MarqueeSource(
+        id: first.sourceId,
+        packageName: first.packageName,
+        kind: first.kind,
+        channelName: first.channelName,
+        channelKey: first.channelKey,
+        programCount: programs.length,
+        enabledByDefault: MarqueeSource.isDefaultEnabled(
+          packageName: first.packageName,
+          kind: first.kind,
+          channelName: first.channelName,
+          channelKey: first.channelKey,
+        ),
+      );
+    }).toList();
 
+    mergeSort(sources, compare: (a, b) => _marqueeSourcePriority(a).compareTo(_marqueeSourcePriority(b)));
+
+    final Map<String, List<TvProgram>> orderedBySource = {
+      for (final source in sources) source.id: List.unmodifiable(bySource[source.id]!),
+    };
+
+    final List<TvProgram> interleaved = _interleaveSources(
+      sources.map((s) => orderedBySource[s.id]!).toList(growable: false),
+      maxPrograms: maxPrograms,
+    );
+
+    final Map<String, List<TvProgram>> curatedByPackage = {
+      for (final entry in rawByPackage.entries)
+        entry.key: _curatePackageFeed(entry.key, entry.value, maxItems: maxProgramsPerApp),
+    };
+    curatedByPackage.removeWhere((_, items) => items.isEmpty);
+
+    return MarqueeCatalog(sources, interleaved, curatedByPackage, orderedBySource);
+  }
+
+  static List<TvProgram> _interleaveSources(List<List<TvProgram>> sourceLists, {int maxPrograms = 40}) {
     final List<TvProgram> interleaved = [];
-    final List<Iterator<TvProgram>> iterators = bySource.values.map((programs) => programs.iterator).toList();
+    final List<Iterator<TvProgram>> iterators = sourceLists.map((programs) => programs.iterator).toList();
     while (iterators.isNotEmpty && interleaved.length < maxPrograms) {
       iterators.removeWhere((iterator) {
         if (!iterator.moveNext()) {
@@ -377,13 +539,37 @@ class MarqueeCatalog {
         return false;
       });
     }
+    return interleaved;
+  }
 
-    final Map<String, List<TvProgram>> curatedByPackage = {
-      for (final entry in rawByPackage.entries)
-        entry.key: _curatePackageFeed(entry.key, entry.value, maxItems: maxProgramsPerApp),
-    };
-
-    return MarqueeCatalog(sources, interleaved, curatedByPackage);
+  static int _marqueeSourcePriority(MarqueeSource source) {
+    if (!source.enabledByDefault) {
+      return 50;
+    }
+    if (source.kind == TvProgramKind.watchNext) {
+      return 0;
+    }
+    final String key = (source.channelKey ?? "").toLowerCase();
+    final String name = (source.channelName ?? "").toLowerCase();
+    if (source.packageName == TvProgram.stremioPackage) {
+      if (key == "continue_watching_channel" || name.contains("continue watching")) {
+        return 1;
+      }
+      if (key == "library_series_channel" || name.contains("library - series")) {
+        return 4;
+      }
+      if (key == "library_movie_channel" || name.contains("library - movies")) {
+        return 5;
+      }
+      return 6;
+    }
+    if (source.packageName == TvProgram.youtubePackage && (key == "yt_158" || name.contains("recommended"))) {
+      return 2;
+    }
+    if (source.packageName == TvProgram.netflixPackage) {
+      return 3;
+    }
+    return 4;
   }
 
   static List<TvProgram> _curatePackageFeed(
@@ -391,7 +577,42 @@ class MarqueeCatalog {
     List<TvProgram> programs, {
     required int maxItems,
   }) {
-    final List<TvProgram> sorted = List<TvProgram>.of(programs);
+    Iterable<TvProgram> filtered = programs;
+
+    if (packageName == TvProgram.youtubePackage) {
+      // Exclude Free movies from YouTube (yt_502) and YouTube Music (yt_828).
+      final List<TvProgram> clean = programs.where((p) {
+        final String key = (p.channelKey ?? "").toLowerCase();
+        final String name = (p.channelName ?? "").toLowerCase();
+        if (key == "yt_502" || name.contains("free movies")) {
+          return false;
+        }
+        if (key == "yt_828" || name.contains("youtube music")) {
+          return false;
+        }
+        return true;
+      }).toList();
+
+      // Prefer Recommended for you (yt_158) + Watch Next; only fall back to Trending if none exist.
+      final List<TvProgram> recommended = clean.where((p) {
+        if (p.kind == TvProgramKind.watchNext) {
+          return true;
+        }
+        final String key = (p.channelKey ?? "").toLowerCase();
+        final String name = (p.channelName ?? "").toLowerCase();
+        return key == "yt_158" || name.contains("recommended");
+      }).toList();
+
+      filtered = recommended.isNotEmpty ? recommended : clean;
+    } else if (packageName == TvProgram.stremioPackage) {
+      filtered = programs.where((p) {
+        final String key = (p.channelKey ?? "").toLowerCase();
+        final String name = (p.channelName ?? "").toLowerCase();
+        return key != "library_channel_channel" && !name.contains("library - channels");
+      });
+    }
+
+    final List<TvProgram> sorted = List<TvProgram>.of(filtered);
     mergeSort(sorted, compare: (a, b) => _channelPriority(packageName, a).compareTo(_channelPriority(packageName, b)));
 
     final Set<String> seenTitles = {};
@@ -454,6 +675,30 @@ class MarqueeCatalog {
   List<TvProgram> programsExcluding(Set<String> disabledSourceIds) =>
       programs.where((program) => !disabledSourceIds.contains(program.sourceId)).toList(growable: false);
 
+  /// Interleaves programs only from sources enabled by default (plus explicit opt-ins,
+  /// minus explicit opt-outs), preserving high-signal priority order.
+  List<TvProgram> programsForMarquee({
+    Set<String> disabledSourceIds = const {},
+    Set<String> enabledSourceIds = const {},
+    int maxPrograms = 40,
+  }) {
+    final List<List<TvProgram>> activeLists = [];
+    for (final source in sources) {
+      final bool enabled = disabledSourceIds.contains(source.id)
+          ? false
+          : enabledSourceIds.contains(source.id)
+              ? true
+              : source.enabledByDefault;
+      if (enabled) {
+        final List<TvProgram>? items = _programsBySource[source.id];
+        if (items != null && items.isNotEmpty) {
+          activeLists.add(items);
+        }
+      }
+    }
+    return _interleaveSources(activeLists, maxPrograms: maxPrograms);
+  }
+
   /// Keeps only sources published by the given (launchable) packages.
   MarqueeCatalog restrictedTo(Set<String> packageNames) => MarqueeCatalog(
     sources.where((source) => packageNames.contains(source.packageName)).toList(growable: false),
@@ -461,6 +706,10 @@ class MarqueeCatalog {
     {
       for (final entry in programsByPackage.entries)
         if (packageNames.contains(entry.key) && entry.value.isNotEmpty) entry.key: entry.value,
+    },
+    {
+      for (final entry in _programsBySource.entries)
+        if (entry.value.isNotEmpty && packageNames.contains(entry.value.first.packageName)) entry.key: entry.value,
     },
   );
 }

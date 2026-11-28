@@ -34,6 +34,7 @@ const _showTimeInStatusBar = "show_time_in_status_bar";
 const _timeFormat = "time_format";
 const _marqueeEnabled = "marquee_enabled";
 const _marqueeDisabledSources = "marquee_disabled_sources";
+const _marqueeEnabledSources = "marquee_enabled_sources";
 
 class SettingsService extends ChangeNotifier {
   static final defaultDateFormat = "EEEE d";
@@ -64,6 +65,18 @@ class SettingsService extends ChangeNotifier {
   bool get marqueeEnabled => _sharedPreferences.getBool(_marqueeEnabled) ?? true;
 
   Set<String> get marqueeDisabledSources => _sharedPreferences.getStringList(_marqueeDisabledSources)?.toSet() ?? {};
+
+  Set<String> get marqueeEnabledSources => _sharedPreferences.getStringList(_marqueeEnabledSources)?.toSet() ?? {};
+
+  bool isMarqueeSourceEnabled(String sourceId, {bool enabledByDefault = true}) {
+    if (marqueeDisabledSources.contains(sourceId)) {
+      return false;
+    }
+    if (marqueeEnabledSources.contains(sourceId)) {
+      return true;
+    }
+    return enabledByDefault;
+  }
 
   SettingsService(
     this._sharedPreferences
@@ -122,12 +135,18 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setMarqueeSourceEnabled(String sourceId, bool enabled) async {
     final Set<String> disabledSources = marqueeDisabledSources;
+    final Set<String> enabledSources = marqueeEnabledSources;
     if (enabled) {
       disabledSources.remove(sourceId);
+      enabledSources.add(sourceId);
     } else {
       disabledSources.add(sourceId);
+      enabledSources.remove(sourceId);
     }
-    await _sharedPreferences.setStringList(_marqueeDisabledSources, disabledSources.toList()..sort());
+    await Future.wait([
+      _sharedPreferences.setStringList(_marqueeDisabledSources, disabledSources.toList()..sort()),
+      _sharedPreferences.setStringList(_marqueeEnabledSources, enabledSources.toList()..sort()),
+    ]);
     notifyListeners();
   }
 }

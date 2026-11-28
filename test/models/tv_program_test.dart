@@ -161,22 +161,67 @@ void main() {
       expect(stremioFeed.first.cardSubtitle, "S7 E5");
     });
 
-    test("curates YouTube with Recommended (yt_158) before Trending (yt_249)", () {
+    test("curates YouTube Page 2 feed to Recommended (yt_158) and excludes Free movies & YouTube Music", () {
       final curated = MarqueeCatalog.fromProviderRows(
         channels: [
           {"_id": 8, "package_name": "com.google.android.youtube.tv", "display_name": "Trending", "system_channel_key": "yt_249"},
           {"_id": 7, "package_name": "com.google.android.youtube.tv", "display_name": "Recommended for you", "system_channel_key": "yt_158"},
+          {"_id": 12, "package_name": "com.google.android.youtube.tv", "display_name": "Free movies from YouTube", "system_channel_key": "yt_502"},
+          {"_id": 486, "package_name": "com.google.android.youtube.tv", "display_name": "YouTube Music", "system_channel_key": "yt_828"},
         ],
         previewPrograms: [
           {..._youtubePreview(10), "channel_id": 8, "title": "Trend 1", "weight": 0, "short_description": "TrendChan • 1 day ago"},
           {..._youtubePreview(11), "channel_id": 7, "title": "Rec 1", "weight": 0, "short_description": "RecChan • 2 hours ago"},
+          {..._youtubePreview(12), "channel_id": 12, "title": "Free Movie 1", "weight": 0},
+          {..._youtubePreview(13), "channel_id": 486, "title": "Music Mix", "weight": 0},
         ],
         watchNextPrograms: const [],
       );
 
       final ytFeed = curated.programsByPackage["com.google.android.youtube.tv"]!;
-      expect(ytFeed.map((p) => p.title), ["Rec 1", "Trend 1"]);
+      expect(ytFeed.map((p) => p.title), ["Rec 1"]);
       expect(ytFeed.first.cardSubtitle, "RecChan • 2 hours ago");
+    });
+
+    test("default marquee excludes low-signal channels, prioritizes Watch Next & Continue Watching, and supports manual opt-in", () {
+      final curated = MarqueeCatalog.fromProviderRows(
+        channels: [
+          {"_id": 1, "package_name": "com.google.android.videos", "display_name": "Top-selling movies"},
+          {"_id": 5, "package_name": "com.netflix.ninja", "display_name": "Netflix"},
+          {"_id": 7, "package_name": "com.google.android.youtube.tv", "display_name": "Recommended for you", "system_channel_key": "yt_158"},
+          {"_id": 8, "package_name": "com.google.android.youtube.tv", "display_name": "Trending", "system_channel_key": "yt_249"},
+          {"_id": 12, "package_name": "com.google.android.youtube.tv", "display_name": "Free movies from YouTube", "system_channel_key": "yt_502"},
+          {"_id": 486, "package_name": "com.google.android.youtube.tv", "display_name": "YouTube Music", "system_channel_key": "yt_828"},
+          {"_id": 300, "package_name": "com.stremio.one", "display_name": "Continue Watching", "internal_provider_id": "continue_watching_channel"},
+          {"_id": 301, "package_name": "com.stremio.one", "display_name": "Library - Movies", "internal_provider_id": "library_movie_channel"},
+          {"_id": 502, "package_name": "com.tubitv", "display_name": "Featured on Tubi"},
+        ],
+        previewPrograms: [
+          {..._stremioPreview, "_id": 1, "package_name": "com.google.android.videos", "channel_id": 1, "title": "Play Movie"},
+          {..._stremioPreview, "_id": 2, "package_name": "com.tubitv", "channel_id": 502, "title": "Tubi Promo"},
+          {..._youtubePreview(10), "channel_id": 8, "title": "YT Trending", "weight": 0},
+          {..._youtubePreview(11), "channel_id": 12, "title": "YT Free Movie", "weight": 0},
+          {..._youtubePreview(12), "channel_id": 486, "title": "YT Music", "weight": 0},
+          {..._youtubePreview(13), "channel_id": 7, "title": "YT Rec", "weight": 0},
+          {..._stremioPreview, "_id": 3, "package_name": "com.netflix.ninja", "channel_id": 5, "title": "Netflix Show"},
+          {..._stremioPreview, "_id": 4, "channel_id": 301, "title": "Stremio Movie"},
+          {..._stremioPreview, "_id": 5, "channel_id": 300, "title": "Stremio CW"},
+        ],
+        watchNextPrograms: [_itvxWatchNext],
+      );
+
+      final defaultItems = curated.programsForMarquee();
+      expect(
+        defaultItems.map((p) => p.title),
+        ["The Party", "Stremio CW", "YT Rec", "Netflix Show", "Stremio Movie"],
+      );
+
+      // Manual opt-in to YouTube Trending includes it.
+      final withTrending = curated.programsForMarquee(
+        enabledSourceIds: {"channel:com.google.android.youtube.tv/Trending"},
+      );
+      expect(withTrending.map((p) => p.title), contains("YT Trending"));
+      expect(withTrending.map((p) => p.title), isNot(contains("YT Music")));
     });
 
     test("curates ITVX Watch Next sorted by recency with resume progress threshold", () {

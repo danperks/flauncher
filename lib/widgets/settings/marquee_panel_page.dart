@@ -33,7 +33,6 @@ class MarqueePanelPage extends StatelessWidget {
     final AppLocalizations localizations = AppLocalizations.of(context)!;
     final SettingsService settingsService = context.watch<SettingsService>();
     final MarqueeService marqueeService = context.watch<MarqueeService>();
-    final Set<String> disabledSources = settingsService.marqueeDisabledSources;
 
     return Column(
       children: [
@@ -57,7 +56,7 @@ class MarqueePanelPage extends StatelessWidget {
                 )
               : ListView(
                   children: marqueeService.sources.map((source) => RoundedSwitchListTile(
-                    value: !disabledSources.contains(source.id),
+                    value: settingsService.isMarqueeSourceEnabled(source.id, enabledByDefault: source.enabledByDefault),
                     onChanged: (value) => settingsService.setMarqueeSourceEnabled(source.id, value),
                     title: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
