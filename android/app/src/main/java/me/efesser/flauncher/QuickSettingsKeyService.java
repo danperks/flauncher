@@ -20,28 +20,39 @@ package me.efesser.flauncher;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 
 /**
- * Intercepts the hardware remote Settings key (KEYCODE_SETTINGS or
- * KEYCODE_NOTIFICATION on TCL UK remotes) and toggles TCL's native Quick Panel
- * popup (Brightness, Picture Mode, Sound Mode, etc.) while stock Google TV
- * Launcher is disabled.
+ * Intercepts hardware remote Settings/Notification keys to toggle Google TV's
+ * native top-right Quick Settings panel (DashboardHandler) while keeping
+ * FLauncher as the Home screen by intercepting KEYCODE_HOME and redirecting
+ * stock Google TV Launcher HomeActivity transitions back to FLauncher.
  */
 public class QuickSettingsKeyService extends AccessibilityService {
     private static final String TAG = "QuickSettingsKeyService";
-    private static final String QUICK_PANEL_PACKAGE = "com.tcl.suspension";
-    private static final String QUICK_PANEL_ACTION = "com.tcl.suspension.action.main";
-    private static final String SYSTEM_UI_PACKAGE = "com.android.systemui";
+    private static final String LAUNCHERX_PACKAGE = "com.google.android.apps.tv.launcherx";
+    private static final String LAUNCHERX_HOME_ACTIVITY =
+            "com.google.android.apps.tv.launcherx.home.HomeActivity";
+    private static final String LAUNCHERX_VANILLA_HOME_ACTIVITY =
+            "com.google.android.apps.tv.launcherx.home.VanillaModeHomeActivity";
+    private static final String TOGGLE_PANEL_ACTION =
+            "android.app.action.TOGGLE_NOTIFICATION_HANDLER_PANEL";
+    private static final long HOME_REDIRECT_DEBOUNCE_MS = 300L;
 
-    private volatile boolean quickPanelVisible = false;
+    private long lastHomeRedirectUptimeMs = 0L;
 
     private static boolean isQuickSettingsKey(int keyCode) {
         return keyCode == KeyEvent.KEYCODE_SETTINGS
                 || keyCode == KeyEvent.KEYCODE_NOTIFICATION;
+    }
+
+    private static boolean isLauncherXHomeActivity(CharSequence cls) {
+        return cls != null && (LAUNCHERX_HOME_ACTIVITY.contentEquals(cls)
+                || LAUNCHERX_VANILLA_HOME_ACTIVITY.contentEquals(cls));
     }
 
     @Override
@@ -50,49 +61,77 @@ public class QuickSettingsKeyService extends AccessibilityService {
             return;
         }
         CharSequence pkg = event.getPackageName();
-        if (pkg == null || SYSTEM_UI_PACKAGE.contentEquals(pkg)) {
+        CharSequence cls = event.getClassName();
+        if (pkg == null || !LAUNCHERX_PACKAGE.contentEquals(pkg) || !isLauncherXHomeActivity(cls)) {
             return;
         }
-        quickPanelVisible = QUICK_PANEL_PACKAGE.contentEquals(pkg);
+
+        long now = SystemClock.uptimeMillis();
+        if (now - lastHomeRedirectUptimeMs < HOME_REDIRECT_DEBOUNCE_MS) {
+            return;
+        }
+        lastHomeRedirectUptimeMs = now;
+        Log.i(TAG, "Redirecting Google TV Home (" + cls + ") back to FLauncher");
+        launchFLauncherHome();
     }
 
     @Override
     public void onInterrupt() {
-        // No-op: service only filters Quick Settings keys.
+        // No-op: service only filters Quick Settings/Home keys and launcherx Home transitions.
     }
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
-        if (event == null || !isQuickSettingsKey(event.getKeyCode())) {
+        if (event == null) {
             return false;
         }
 
-        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-            Log.i(TAG, "Toggling TCL Quick Panel for keyCode=" + event.getKeyCode());
-            if (quickPanelVisible) {
-                quickPanelVisible = false;
-                performGlobalAction(GLOBAL_ACTION_BACK);
-            } else {
-                launchQuickPanel();
+        int keyCode = event.getKeyCode();
+        if (isQuickSettingsKey(keyCode)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                Log.i(TAG, "Toggling Google TV Quick Settings for keyCode=" + keyCode);
+                toggleGoogleQuickSettings();
             }
+            return true;
         }
-        return true;
+
+        if (keyCode == KeyEvent.KEYCODE_HOME) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                Log.i(TAG, "Intercepting KEYCODE_HOME -> FLauncher MainActivity");
+                launchFLauncherHome();
+            }
+            return true;
+        }
+
+        return false;
     }
 
-    private void launchQuickPanel() {
-        Intent quickPanel = new Intent(QUICK_PANEL_ACTION)
-                .setPackage(QUICK_PANEL_PACKAGE)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    private void toggleGoogleQuickSettings() {
+        Intent togglePanel = new Intent(TOGGLE_PANEL_ACTION)
+                .setPackage(LAUNCHERX_PACKAGE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
-            startActivity(quickPanel);
+            startActivity(togglePanel);
         } catch (Exception e) {
-            Log.w(TAG, "Failed to launch TCL Quick Panel, falling back to Android Settings", e);
+            Log.w(TAG, "Failed to toggle Google TV Quick Settings, falling back to Android Settings", e);
             try {
                 startActivity(new Intent(Settings.ACTION_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Exception fallbackError) {
                 Log.e(TAG, "Failed to launch fallback Android Settings", fallbackError);
             }
+        }
+    }
+
+    private void launchFLauncherHome() {
+        Intent home = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        try {
+            startActivity(home);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to launch FLauncher MainActivity", e);
         }
     }
 }

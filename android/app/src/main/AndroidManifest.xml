@@ -44,7 +44,7 @@
             <action android:name="android.intent.action.GET_CONTENT" />
         </intent>
         <provider android:authorities="android.media.tv" />
-        <package android:name="com.tcl.suspension" />
+        <package android:name="com.google.android.apps.tv.launcherx" />
     </queries>
 
     <application
