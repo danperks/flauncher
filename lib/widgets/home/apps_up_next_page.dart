@@ -79,6 +79,44 @@ List<App> orderFeedApps(
   return withFeeds;
 }
 
+/// Filters out apps already displayed in Page 2's vertical feed rows from the bottom
+/// launcher sections, omitting any [Category] that has no remaining apps.
+/// Does not mutate the original [sections] or underlying database state.
+List<LauncherSection> filterSectionsExcludingPackages(
+  List<LauncherSection> sections,
+  Set<String> excludedPackages,
+) {
+  if (excludedPackages.isEmpty) {
+    return sections;
+  }
+  final List<LauncherSection> filtered = [];
+  for (final LauncherSection section in sections) {
+    if (section is Category) {
+      final List<App> remaining = section.applications
+          .where((app) => !excludedPackages.contains(app.packageName))
+          .toList(growable: false);
+      if (remaining.isEmpty) {
+        continue;
+      }
+      filtered.add(
+        Category.withApplications(
+          name: section.name,
+          applications: remaining,
+          id: section.id,
+          order: section.order,
+          columnsCount: section.columnsCount,
+          rowHeight: section.rowHeight,
+          sort: section.sort,
+          type: section.type,
+        ),
+      );
+    } else {
+      filtered.add(section);
+    }
+  }
+  return filtered;
+}
+
 /// Page 2 ("Apps & Up Next"): vertical stack of feed-backed app rows (pinned app card on the
 /// left + horizontal 16:9 recommendations / Continue Watching carousel on the right), followed
 /// by the regular launcher sections so every installed app stays reachable.
@@ -106,6 +144,11 @@ class AppsUpNextPage extends StatelessWidget {
       appsService.applications,
       marqueeService.appFeeds,
       dockPackages: dockPackages,
+    );
+    final Set<String> feedPackages = feedApps.map((app) => app.packageName).toSet();
+    final List<LauncherSection> filteredSections = filterSectionsExcludingPackages(
+      sections,
+      feedPackages,
     );
 
     return SingleChildScrollView(
@@ -155,11 +198,11 @@ class AppsUpNextPage extends StatelessWidget {
                 programs: marqueeService.appFeeds[app.packageName] ?? const [],
               ),
             ),
-          if (sections.isNotEmpty) ...[
+          if (filteredSections.isNotEmpty) ...[
             if (feedApps.isNotEmpty) const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.only(right: 28),
-              child: _LauncherSections(sections: sections),
+              child: _LauncherSections(sections: filteredSections),
             ),
           ],
         ],
@@ -218,12 +261,12 @@ class _AppFeedRow extends StatelessWidget {
               subtitle: _feedBadge(),
             ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 6),
           Expanded(
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              padding: const EdgeInsets.only(right: 28),
+              clipBehavior: Clip.hardEdge,
+              padding: const EdgeInsets.only(left: 8, right: 28),
               itemCount: programs.length,
               itemBuilder: (context, index) => Padding(
                 key: ValueKey("${programs[index].sourceId}#${programs[index].id}"),
@@ -437,7 +480,7 @@ class _ProgramCardState extends State<_ProgramCard> {
         child: SizedBox(
           width: _ProgramCard.cardWidth,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
