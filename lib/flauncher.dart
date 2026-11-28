@@ -23,6 +23,7 @@ import 'package:flauncher/providers/launcher_state.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
 import 'package:flauncher/widgets/home/app_dock.dart';
 import 'package:flauncher/widgets/home/apps_up_next_page.dart';
+import 'package:flauncher/widgets/home/camera_card.dart';
 import 'package:flauncher/widgets/home/glass_clock_card.dart';
 import 'package:flauncher/widgets/home/hero_marquee.dart';
 import 'package:flauncher/widgets/launcher_alternative_view.dart';
@@ -45,6 +46,7 @@ class _FLauncherState extends State<FLauncher> {
 
   final FocusNode _marqueeFocusNode = FocusNode(debugLabel: "marquee");
   final FocusNode _settingsFocusNode = FocusNode(debugLabel: "settings");
+  final FocusNode _cameraFocusNode = FocusNode(debugLabel: "camera");
   final ScrollController _page2ScrollController = ScrollController();
   bool _showingAllApps = false;
 
@@ -52,6 +54,7 @@ class _FLauncherState extends State<FLauncher> {
   void dispose() {
     _marqueeFocusNode.dispose();
     _settingsFocusNode.dispose();
+    _cameraFocusNode.dispose();
     _page2ScrollController.dispose();
     super.dispose();
   }
@@ -158,7 +161,18 @@ class _FLauncherState extends State<FLauncher> {
       Positioned(
         top: 22,
         right: 28,
-        child: GlassClockCard(settingsFocusNode: _settingsFocusNode),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GlassClockCard(settingsFocusNode: _settingsFocusNode),
+            const SizedBox(height: 12),
+            CameraCard(
+              focusNode: _cameraFocusNode,
+              paused: _showingAllApps,
+            ),
+          ],
+        ),
       ),
       Positioned(
         left: 28,

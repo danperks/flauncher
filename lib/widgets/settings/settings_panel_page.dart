@@ -20,6 +20,7 @@ import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/widgets/ensure_visible.dart';
 import 'package:flauncher/widgets/settings/applications_panel_page.dart';
+import 'package:flauncher/widgets/settings/camera_panel_page.dart';
 import 'package:flauncher/widgets/settings/launcher_sections_panel_page.dart';
 import 'package:flauncher/widgets/settings/date_time_format_dialog.dart';
 import 'package:flauncher/widgets/settings/flauncher_about_dialog.dart';
@@ -104,6 +105,16 @@ class SettingsPanelPage extends StatelessWidget {
                       ],
                     ),
                     onPressed: () => Navigator.of(context).pushNamed(MarqueePanelPage.routeName),
+                  ),
+                  TextButton(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.videocam_outlined),
+                        Container(width: 8),
+                        Text(localizations.camera, style: Theme.of(context).textTheme.bodyMedium),
+                      ],
+                    ),
+                    onPressed: () => Navigator.of(context).pushNamed(CameraPanelPage.routeName),
                   ),
                   const Divider(),
                   TextButton(

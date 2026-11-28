@@ -35,10 +35,14 @@ const _timeFormat = "time_format";
 const _marqueeEnabled = "marquee_enabled";
 const _marqueeDisabledSources = "marquee_disabled_sources";
 const _marqueeEnabledSources = "marquee_enabled_sources";
+const _cameraEnabled = "camera_enabled";
+const _cameraUrl = "camera_url";
+const _cameraLabel = "camera_label";
 
 class SettingsService extends ChangeNotifier {
   static final defaultDateFormat = "EEEE d";
   static final defaultTimeFormat = "H:mm";
+  static const defaultCameraLabel = "Front Door";
   final SharedPreferences _sharedPreferences;
 
 
@@ -63,6 +67,20 @@ class SettingsService extends ChangeNotifier {
   String get timeFormat => _sharedPreferences.getString(_timeFormat) ?? defaultTimeFormat;
 
   bool get marqueeEnabled => _sharedPreferences.getBool(_marqueeEnabled) ?? true;
+
+  bool get cameraEnabled => _sharedPreferences.getBool(_cameraEnabled) ?? true;
+
+  String get cameraUrl => _sharedPreferences.getString(_cameraUrl) ?? "";
+
+  String get cameraLabel {
+    final String? value = _sharedPreferences.getString(_cameraLabel);
+    if (value == null || value.trim().isEmpty) {
+      return defaultCameraLabel;
+    }
+    return value.trim();
+  }
+
+  bool get showCameraWidget => cameraEnabled && cameraUrl.trim().isNotEmpty;
 
   Set<String> get marqueeDisabledSources => _sharedPreferences.getStringList(_marqueeDisabledSources)?.toSet() ?? {};
 
@@ -131,6 +149,25 @@ class SettingsService extends ChangeNotifier {
 
   Future<void> setMarqueeEnabled(bool enabled) async {
     return set(_marqueeEnabled, enabled);
+  }
+
+  Future<void> setCameraEnabled(bool enabled) async {
+    return set(_cameraEnabled, enabled);
+  }
+
+  Future<void> setCameraUrl(String url) async {
+    await _sharedPreferences.setString(_cameraUrl, url.trim());
+    notifyListeners();
+  }
+
+  Future<void> setCameraLabel(String label) async {
+    await _sharedPreferences.setString(_cameraLabel, label.trim());
+    notifyListeners();
+  }
+
+  Future<void> reload() async {
+    await _sharedPreferences.reload();
+    notifyListeners();
   }
 
   Future<void> setMarqueeSourceEnabled(String sourceId, bool enabled) async {

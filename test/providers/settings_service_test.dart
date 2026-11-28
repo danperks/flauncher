@@ -59,6 +59,27 @@ void main() async {
     expect(settingsService.marqueeEnabled, false);
   });
 
+  test("camera settings defaults and toggles", () async {
+    final settingsService = SettingsService(sharedPreferences);
+    expect(settingsService.cameraEnabled, true);
+    expect(settingsService.cameraUrl, "");
+    expect(settingsService.cameraLabel, SettingsService.defaultCameraLabel);
+    expect(settingsService.showCameraWidget, false);
+
+    await settingsService.setCameraUrl("rtsp://example.local:8554/ch1");
+    expect(settingsService.showCameraWidget, true);
+
+    await settingsService.setCameraLabel("Garden");
+    expect(settingsService.cameraLabel, "Garden");
+
+    await settingsService.setCameraEnabled(false);
+    expect(settingsService.showCameraWidget, false);
+
+    await settingsService.setCameraEnabled(true);
+    await settingsService.setCameraUrl("   ");
+    expect(settingsService.showCameraWidget, false);
+  });
+
   test("setGradientUuid", () async {
     final sharedPreferences = await SharedPreferences.getInstance();
     final settingsService = SettingsService(sharedPreferences);

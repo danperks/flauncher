@@ -20,6 +20,7 @@ package me.efesser.flauncher;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.*;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -58,6 +59,10 @@ public class MainActivity extends FlutterActivity
     private final String APPS_EVENT_CHANNEL = "me.efesser.flauncher/event_apps";
     private final String NETWORK_EVENT_CHANNEL = "me.efesser.flauncher/event_network";
 
+    private MethodChannel methodChannel;
+    private RtspPlayerManager rtspPlayerManager;
+    private CameraConfigReceiver dynamicCameraConfigReceiver;
+
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine)
     {
@@ -65,7 +70,10 @@ public class MainActivity extends FlutterActivity
 
         BinaryMessenger messenger = flutterEngine.getDartExecutor().getBinaryMessenger();
 
-        new MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler((call, result) -> {
+        rtspPlayerManager = new RtspPlayerManager(this, messenger, flutterEngine.getRenderer());
+
+        methodChannel = new MethodChannel(messenger, METHOD_CHANNEL);
+        methodChannel.setMethodCallHandler((call, result) -> {
             switch (call.method)
             {
                 case "getApplications" -> result.success(getApplications());
@@ -97,6 +105,60 @@ public class MainActivity extends FlutterActivity
 
         new EventChannel(messenger, NETWORK_EVENT_CHANNEL).setStreamHandler(
                 new NetworkEventStreamHandler(this));
+
+        CameraConfigReceiver.setListener(() -> runOnUiThread(() -> {
+            if (methodChannel != null) {
+                methodChannel.invokeMethod("onCameraConfigChanged", null);
+            }
+        }));
+
+        dynamicCameraConfigReceiver = new CameraConfigReceiver();
+        IntentFilter cameraFilter = new IntentFilter(CameraConfigReceiver.ACTION_SET_CAMERA);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(dynamicCameraConfigReceiver, cameraFilter, Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(dynamicCameraConfigReceiver, cameraFilter);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (rtspPlayerManager != null) {
+            rtspPlayerManager.setHostPaused(false);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (rtspPlayerManager != null) {
+            rtspPlayerManager.setHostPaused(true);
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        if (rtspPlayerManager != null) {
+            rtspPlayerManager.setHostPaused(true);
+        }
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        CameraConfigReceiver.setListener(null);
+        if (rtspPlayerManager != null) {
+            rtspPlayerManager.disposeAll();
+            rtspPlayerManager = null;
+        }
+        if (dynamicCameraConfigReceiver != null) {
+            try {
+                unregisterReceiver(dynamicCameraConfigReceiver);
+            } catch (IllegalArgumentException ignored) { }
+            dynamicCameraConfigReceiver = null;
+        }
+        super.onDestroy();
     }
 
     private List<Map<String, Serializable>> getApplications() {

@@ -124,5 +124,15 @@
                 "type": "String"
             }
         }
-    }
+    },
+    "camera": "Camera",
+    "showCameraWidget": "Show camera widget",
+    "cameraLabel": "Camera label",
+    "cameraStreamUrl": "RTSP stream URL",
+    "cameraUrlPlaceholder": "rtsp://...",
+    "cameraNotConfigured": "Not configured",
+    "cameraConnecting": "Connecting...",
+    "cameraReconnecting": "Reconnecting...",
+    "cameraCloseHint": "Press Back or Select to close",
+    "clear": "Clear"
 }

@@ -18,6 +18,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class FLauncherChannel {
@@ -94,4 +95,12 @@ class FLauncherChannel {
         Map<dynamic, dynamic> eventMap = event;
         listener(eventMap.cast<String, dynamic>());
       });
+
+  void setCameraConfigChangedListener(VoidCallback listener) {
+    _methodChannel.setMethodCallHandler((call) async {
+      if (call.method == "onCameraConfigChanged") {
+        listener();
+      }
+    });
+  }
 }

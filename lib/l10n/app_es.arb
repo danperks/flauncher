@@ -114,5 +114,15 @@
     "marqueeSources": "Fuentes mostradas en la marquesina",
     "showMarquee": "Mostrar marquesina",
     "watchNext": "Seguir viendo",
-    "watchOn": "Ver en {app}"
+    "watchOn": "Ver en {app}",
+    "camera": "Cámara",
+    "showCameraWidget": "Mostrar widget de cámara",
+    "cameraLabel": "Etiqueta de cámara",
+    "cameraStreamUrl": "URL de transmisión RTSP",
+    "cameraUrlPlaceholder": "rtsp://...",
+    "cameraNotConfigured": "Sin configurar",
+    "cameraConnecting": "Conectando...",
+    "cameraReconnecting": "Reconectando...",
+    "cameraCloseHint": "Pulse Atrás o Seleccionar para cerrar",
+    "clear": "Borrar"
 }

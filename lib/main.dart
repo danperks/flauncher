@@ -40,12 +40,13 @@ Future<void> main() async {
   final sharedPreferences = await SharedPreferences.getInstance();
   final fLauncherChannel = FLauncherChannel();
   final fLauncherDatabase = FLauncherDatabase(connect());
+  final settingsService = SettingsService(sharedPreferences);
+  fLauncherChannel.setCameraConfigChangedListener(() => settingsService.reload());
 
   runApp(MultiProvider(
       providers: [
-        ChangeNotifierProvider(
-            create: (_) => SettingsService(sharedPreferences),
-            lazy: false),
+        ChangeNotifierProvider.value(
+            value: settingsService),
         ChangeNotifierProvider(create: (_) => AppsService(fLauncherChannel, fLauncherDatabase)),
         ChangeNotifierProvider(create: (_) => LauncherState()),
         ChangeNotifierProvider(create: (_) => NetworkService(fLauncherChannel)),

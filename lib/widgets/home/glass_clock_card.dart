@@ -24,8 +24,8 @@ import 'package:flauncher/widgets/settings/settings_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-/// Top-right card with the clock, date, network status and the settings button.
-/// The status bar settings decide whether the time and date are shown.
+/// Compact top-right card with the clock, date, and vertically stacked network
+/// indicator and settings button.
 class GlassClockCard extends StatelessWidget {
   static const String _dateFormat = "EEE, MMMM d";
 
@@ -35,7 +35,8 @@ class GlassClockCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GlassPanel(
-    padding: const EdgeInsets.fromLTRB(24, 12, 12, 12),
+    borderRadius: 16,
+    padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -47,16 +48,17 @@ class GlassClockCard extends StatelessWidget {
           ),
           builder: (_, settings, __) => Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               if (settings.showTime)
                 DateTimeWidget(
                   settings.timeFormat,
                   key: ValueKey(settings.timeFormat),
                   textStyle: const TextStyle(
-                    fontSize: 44,
+                    fontSize: 30,
                     height: 1.05,
                     fontWeight: FontWeight.w500,
-                    letterSpacing: 0.5,
+                    letterSpacing: 0.4,
                     color: Colors.white,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
@@ -65,32 +67,48 @@ class GlassClockCard extends StatelessWidget {
                 DateTimeWidget(
                   _dateFormat,
                   updateInterval: const Duration(minutes: 1),
-                  textStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white.withOpacity(0.85)),
+                  textStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white.withOpacity(0.82),
+                  ),
                 ),
             ],
           ),
         ),
-        const SizedBox(width: 18),
-        Container(width: 1, height: 52, color: Colors.white.withOpacity(0.14)),
         const SizedBox(width: 12),
-        IconTheme(
-          data: IconThemeData(size: 18, color: Colors.white.withOpacity(0.85)),
-          child: const NetworkWidget(),
-        ),
-        const SizedBox(width: 6),
-        FocusGlow(
-          focusNode: settingsFocusNode,
-          focusedScale: 1.12,
-          onActivate: () => showDialog(context: context, builder: (_) => const SettingsPanel()),
-          builder: (context, focused) => AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: focused ? Colors.white : Colors.transparent,
+        Container(width: 1, height: 38, color: Colors.white.withOpacity(0.14)),
+        const SizedBox(width: 8),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(2),
+              child: IconTheme(
+                data: IconThemeData(size: 16, color: Colors.white.withOpacity(0.85)),
+                child: const NetworkWidget(),
+              ),
             ),
-            child: Icon(Icons.settings_outlined, size: 20, color: focused ? Colors.black : Colors.white.withOpacity(0.85)),
-          ),
+            const SizedBox(height: 2),
+            FocusGlow(
+              focusNode: settingsFocusNode,
+              focusedScale: 1.15,
+              onActivate: () => showDialog(context: context, builder: (_) => const SettingsPanel()),
+              builder: (context, focused) => AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: focused ? Colors.white : Colors.transparent,
+                ),
+                child: Icon(
+                  Icons.settings_outlined,
+                  size: 17,
+                  color: focused ? Colors.black : Colors.white.withOpacity(0.85),
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     ),
