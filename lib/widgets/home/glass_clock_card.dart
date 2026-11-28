@@ -19,26 +19,21 @@
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/widgets/date_time_widget.dart';
 import 'package:flauncher/widgets/home/glass.dart';
-import 'package:flauncher/widgets/home/search_modal.dart';
 import 'package:flauncher/widgets/network_widget.dart';
 import 'package:flauncher/widgets/settings/settings_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-/// Compact top-right card with the clock, date, search button, and vertically
+/// Compact top-right card with the clock, date, and vertically
 /// stacked network indicator and settings button.
 class GlassClockCard extends StatelessWidget {
   static const String _dateFormat = "EEE, MMMM d";
 
   final FocusNode settingsFocusNode;
-  final FocusNode? searchFocusNode;
-  final VoidCallback? onSearch;
 
   const GlassClockCard({
     super.key,
     required this.settingsFocusNode,
-    this.searchFocusNode,
-    this.onSearch,
   });
 
   @override
@@ -88,26 +83,6 @@ class GlassClockCard extends StatelessWidget {
           const SizedBox(width: 12),
           Container(width: 1, height: 38, color: Colors.white.withOpacity(0.14)),
           const SizedBox(width: 8),
-          FocusGlow(
-            key: const Key("clock-search-button"),
-            focusNode: searchFocusNode,
-            focusedScale: 1.15,
-            onActivate: onSearch ?? () => showSearchModal(context),
-            builder: (context, focused) => AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: focused ? Colors.white : Colors.white.withOpacity(0.08),
-              ),
-              child: Icon(
-                Icons.search_rounded,
-                size: 18,
-                color: focused ? Colors.black : Colors.white.withOpacity(0.88),
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [

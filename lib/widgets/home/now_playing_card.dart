@@ -29,9 +29,10 @@ import 'package:provider/provider.dart';
 /// Translucent frosted-glass Now Playing card driven by Android's MediaSessionManager.
 /// Renders only when an active playing/paused session with a title exists.
 class NowPlayingCard extends StatelessWidget {
-  static const double cardWidth = 280;
+  static const double cardWidth = 242;
+  static const double cardHeight = 164;
   static const double borderRadius = 16;
-  static const double artSize = 68;
+  static const double artSize = 54;
 
   final DateTime Function()? clock;
 
@@ -44,7 +45,7 @@ class NowPlayingCard extends StatelessWidget {
           builder: (context, session, _) => AnimatedSize(
             duration: const Duration(milliseconds: 260),
             curve: Curves.easeOutCubic,
-            alignment: Alignment.topRight,
+            alignment: Alignment.centerLeft,
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
               switchInCurve: Curves.easeOutCubic,
@@ -79,107 +80,113 @@ class _NowPlayingGlassBody extends StatelessWidget {
 
     return SizedBox(
       width: NowPlayingCard.cardWidth,
+      height: NowPlayingCard.cardHeight,
       child: GlassPanel(
         borderRadius: NowPlayingCard.borderRadius,
-        padding: const EdgeInsets.fromLTRB(10, 10, 12, 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _AlbumArtwork(session: session),
-            const SizedBox(width: 11),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _AlbumArtwork(session: session),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      ServiceBadgeIcon(
-                        packageName: session.packageName,
-                        height: 11.5,
-                        color: Colors.white.withOpacity(0.86),
+                      Row(
+                        children: [
+                          ServiceBadgeIcon(
+                            packageName: session.packageName,
+                            height: 11.5,
+                            color: Colors.white.withOpacity(0.86),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              session.appName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
+                                height: 1.15,
+                                color: Colors.white.withOpacity(0.76),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: Text(
-                          session.appName,
+                      const SizedBox(height: 4),
+                      Text(
+                        session.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.18,
+                          letterSpacing: -0.1,
+                          color: Colors.white,
+                        ),
+                      ),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w500,
-                            height: 1.15,
-                            color: Colors.white.withOpacity(0.76),
+                            fontWeight: FontWeight.w400,
+                            height: 1.2,
+                            color: Colors.white.withOpacity(0.68),
                           ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    session.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      height: 1.2,
-                      letterSpacing: -0.1,
-                      color: Colors.white,
-                    ),
-                  ),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 1),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w400,
-                        height: 1.2,
-                        color: Colors.white.withOpacity(0.68),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 7),
-                  _LiveProgressBar(session: session, clock: clock),
-                  const SizedBox(height: 5),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _ControlButton(
-                        key: const Key("now-playing-prev"),
-                        icon: Icons.skip_previous_rounded,
-                        iconSize: 16,
-                        semanticsLabel: "Previous",
-                        onActivate: service.skipToPrevious,
-                      ),
-                      _ControlButton(
-                        key: const Key("now-playing-play-pause"),
-                        icon: session.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        iconSize: 17,
-                        semanticsLabel: session.isPlaying ? "Pause" : "Play",
-                        onActivate: service.playPause,
-                      ),
-                      _ControlButton(
-                        key: const Key("now-playing-next"),
-                        icon: Icons.skip_next_rounded,
-                        iconSize: 16,
-                        semanticsLabel: "Next",
-                        onActivate: service.skipToNext,
-                      ),
-                      _ControlButton(
-                        key: const Key("now-playing-open"),
-                        icon: Icons.open_in_new_rounded,
-                        iconSize: 14,
-                        semanticsLabel: "Open app",
-                        onActivate: service.openApp,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                ),
+              ],
+            ),
+            const Spacer(),
+            _LiveProgressBar(session: session, clock: clock),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _ControlButton(
+                  key: const Key("now-playing-prev"),
+                  icon: Icons.skip_previous_rounded,
+                  iconSize: 17,
+                  semanticsLabel: "Previous",
+                  onActivate: service.skipToPrevious,
+                ),
+                _ControlButton(
+                  key: const Key("now-playing-play-pause"),
+                  icon: session.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  iconSize: 19,
+                  semanticsLabel: session.isPlaying ? "Pause" : "Play",
+                  onActivate: service.playPause,
+                ),
+                _ControlButton(
+                  key: const Key("now-playing-next"),
+                  icon: Icons.skip_next_rounded,
+                  iconSize: 17,
+                  semanticsLabel: "Next",
+                  onActivate: service.skipToNext,
+                ),
+                _ControlButton(
+                  key: const Key("now-playing-open"),
+                  icon: Icons.open_in_new_rounded,
+                  iconSize: 15,
+                  semanticsLabel: "Open app",
+                  onActivate: service.openApp,
+                ),
+              ],
             ),
           ],
         ),

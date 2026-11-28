@@ -42,6 +42,7 @@ Future<void> showSearchModal(
   BuildContext context, {
   SearchService? searchService,
   Future<String?> Function()? onVoiceSearch,
+  String? initialQuery,
 }) => showGeneralDialog<void>(
   context: context,
   barrierDismissible: true,
@@ -51,6 +52,7 @@ Future<void> showSearchModal(
   pageBuilder: (context, _, __) => SearchModal(
     searchService: searchService,
     onVoiceSearch: onVoiceSearch,
+    initialQuery: initialQuery,
   ),
   transitionBuilder: (context, animation, _, child) {
     final CurvedAnimation curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
@@ -71,11 +73,13 @@ class SearchModal extends StatefulWidget {
 
   final SearchService? searchService;
   final Future<String?> Function()? onVoiceSearch;
+  final String? initialQuery;
 
   const SearchModal({
     super.key,
     this.searchService,
     this.onVoiceSearch,
+    this.initialQuery,
   });
 
   @override
@@ -108,6 +112,17 @@ class _SearchModalState extends State<SearchModal> {
     super.initState();
     _searchService = widget.searchService ?? SearchService();
     _textFieldFocusNode.addListener(_onTextFieldFocusChange);
+    final String initial = widget.initialQuery?.trim() ?? "";
+    if (initial.isNotEmpty) {
+      _controller.value = TextEditingValue(
+        text: initial,
+        selection: TextSelection.collapsed(offset: initial.length),
+      );
+      _query = initial;
+      _loading = true;
+      final int requestId = ++_requestId;
+      unawaited(_performSearch(initial, requestId));
+    }
     _controller.addListener(_onControllerChanged);
   }
 
@@ -211,22 +226,22 @@ class _SearchModalState extends State<SearchModal> {
       _loading = true;
     });
 
-    Future<void> performSearch() async {
-      final CinemetaSearchResults results = await _searchService.searchCinemeta(trimmed);
-      if (!mounted || requestId != _requestId) {
-        return;
-      }
-      setState(() {
-        _results = results;
-        _loading = false;
-      });
-    }
-
     if (immediate) {
-      unawaited(performSearch());
+      unawaited(_performSearch(trimmed, requestId));
     } else {
-      _debounceTimer = Timer(SearchModal.debounceDuration, () => unawaited(performSearch()));
+      _debounceTimer = Timer(SearchModal.debounceDuration, () => unawaited(_performSearch(trimmed, requestId)));
     }
+  }
+
+  Future<void> _performSearch(String trimmed, int requestId) async {
+    final CinemetaSearchResults results = await _searchService.searchCinemeta(trimmed);
+    if (!mounted || requestId != _requestId) {
+      return;
+    }
+    setState(() {
+      _results = results;
+      _loading = false;
+    });
   }
 
   Future<void> _startVoiceSearch() async {

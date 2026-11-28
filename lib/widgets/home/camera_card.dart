@@ -214,11 +214,12 @@ class _RtspVideoViewState extends State<RtspVideoView> {
   }
 }
 
-/// Sleek translucent 16:9 live RTSP camera preview card for the right side of Page 1.
+/// Sleek translucent live RTSP camera preview card for Page 1's Bento row.
 /// Hides itself cleanly when disabled or when no camera URL is configured.
 class CameraCard extends StatefulWidget {
-  static const double cardWidth = 268;
-  static const double compactCardWidth = 240;
+  static const double cardWidth = 254;
+  static const double compactCardWidth = 204;
+  static const double cardHeight = 164;
   static const double borderRadius = 16;
 
   final FocusNode focusNode;
@@ -311,105 +312,103 @@ class _CameraCardState extends State<CameraCard> with WidgetsBindingObserver {
                 duration: const Duration(milliseconds: 240),
                 curve: Curves.easeOutCubic,
                 width: widget.compact ? CameraCard.compactCardWidth : CameraCard.cardWidth,
-                child: AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.black.withOpacity(0.55),
-                      borderRadius: BorderRadius.circular(CameraCard.borderRadius),
-                      border: Border.all(
-                        color: focused ? Colors.white : Colors.white.withOpacity(0.18),
-                        width: focused ? 2.0 : 1.0,
-                      ),
+                height: CameraCard.cardHeight,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.55),
+                    borderRadius: BorderRadius.circular(CameraCard.borderRadius),
+                    border: Border.all(
+                      color: focused ? Colors.white : Colors.white.withOpacity(0.18),
+                      width: focused ? 2.0 : 1.0,
                     ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(CameraCard.borderRadius - 1.5),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          RtspVideoView(
-                            key: ValueKey(config.url),
-                            url: config.url,
-                            paused: effectivePaused,
-                            resizeMode: "zoom",
-                            onStateChanged: (state) {
-                              if (mounted && _streamState != state) {
-                                setState(() => _streamState = state);
-                              }
-                            },
-                          ),
-                          if (_streamState != CameraStreamState.playing)
-                            Container(
-                              color: Colors.black.withOpacity(0.45),
-                              alignment: Alignment.center,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white70,
-                                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(CameraCard.borderRadius - 1.5),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        RtspVideoView(
+                          key: ValueKey(config.url),
+                          url: config.url,
+                          paused: effectivePaused,
+                          resizeMode: "zoom",
+                          onStateChanged: (state) {
+                            if (mounted && _streamState != state) {
+                              setState(() => _streamState = state);
+                            }
+                          },
+                        ),
+                        if (_streamState != CameraStreamState.playing)
+                          Container(
+                            color: Colors.black.withOpacity(0.45),
+                            alignment: Alignment.center,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white70,
                                   ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    _streamState == CameraStreamState.error
-                                        ? (localizations?.cameraReconnecting ?? "Reconnecting...")
-                                        : (localizations?.cameraConnecting ?? "Connecting..."),
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w500,
-                                      color: Colors.white.withOpacity(0.85),
-                                    ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  _streamState == CameraStreamState.error
+                                      ? (localizations?.cameraReconnecting ?? "Reconnecting...")
+                                      : (localizations?.cameraConnecting ?? "Connecting..."),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white.withOpacity(0.85),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                          const Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: 52,
-                            child: IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.bottomCenter,
-                                    end: Alignment.topCenter,
-                                    colors: [Color(0xC0000000), Color(0x00000000)],
-                                  ),
+                          ),
+                        const Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: 52,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.bottomCenter,
+                                  end: Alignment.topCenter,
+                                  colors: [Color(0xC0000000), Color(0x00000000)],
                                 ),
                               ),
                             ),
                           ),
-                          Positioned(
-                            left: 10,
-                            bottom: 8,
-                            right: 10,
-                            child: Row(
-                              children: [
-                                _LiveLabelPill(label: config.label, state: _streamState),
-                                const Spacer(),
-                                if (focused)
-                                  Container(
-                                    padding: const EdgeInsets.all(4),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withOpacity(0.92),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(
-                                      Icons.open_in_full_rounded,
-                                      size: 12,
-                                      color: Colors.black,
-                                    ),
+                        ),
+                        Positioned(
+                          left: 10,
+                          bottom: 8,
+                          right: 10,
+                          child: Row(
+                            children: [
+                              _LiveLabelPill(label: config.label, state: _streamState),
+                              const Spacer(),
+                              if (focused)
+                                Container(
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withOpacity(0.92),
+                                    shape: BoxShape.circle,
                                   ),
-                              ],
-                            ),
+                                  child: const Icon(
+                                    Icons.open_in_full_rounded,
+                                    size: 12,
+                                    color: Colors.black,
+                                  ),
+                                ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

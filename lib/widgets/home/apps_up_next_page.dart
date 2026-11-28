@@ -22,6 +22,7 @@ import 'package:flauncher/models/category.dart';
 import 'package:flauncher/models/tv_program.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/marquee_service.dart';
+import 'package:flauncher/widgets/app_card.dart';
 import 'package:flauncher/widgets/apps_grid.dart';
 import 'package:flauncher/widgets/category_row.dart';
 import 'package:flauncher/widgets/ensure_visible.dart';
@@ -117,15 +118,20 @@ List<LauncherSection> filterSectionsExcludingPackages(
   return filtered;
 }
 
-/// Page 2 ("Apps & Up Next"): vertical stack of feed-backed app rows (pinned app card on the
-/// left + horizontal 16:9 recommendations / Continue Watching carousel on the right), followed
-/// by the regular launcher sections so every installed app stays reachable.
+/// Page 2 ("Apps & Up Next"): top peeking Favourite Apps shelf (`dockCategory`)
+/// followed by a vertical stack of feed-backed app rows (pinned app card on the
+/// left + horizontal 16:9 recommendations / Continue Watching carousel on the right)
+/// and the regular launcher sections so every installed app stays reachable.
 class AppsUpNextPage extends StatelessWidget {
+  final Category? dockCategory;
+  final bool peekingOnly;
   final List<LauncherSection> sections;
   final ScrollController scrollController;
 
   const AppsUpNextPage({
     super.key,
+    this.dockCategory,
+    this.peekingOnly = false,
     required this.sections,
     required this.scrollController,
   });
@@ -135,7 +141,8 @@ class AppsUpNextPage extends StatelessWidget {
     final AppsService appsService = context.watch<AppsService>();
     final MarqueeService marqueeService = context.watch<MarqueeService>();
 
-    final List<String> dockPackages = appsService.dockCategory?.applications
+    final Category? effectiveDock = dockCategory;
+    final List<String> dockPackages = (effectiveDock ?? appsService.dockCategory)?.applications
             .map((app) => app.packageName)
             .toList(growable: false)
         ?? const [];
@@ -151,30 +158,133 @@ class AppsUpNextPage extends StatelessWidget {
       feedPackages,
     );
 
+    final Widget belowFold = TickerMode(
+      enabled: !peekingOnly,
+      child: Opacity(
+        opacity: peekingOnly ? 0.0 : 1.0,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(28, effectiveDock != null ? 18 : 22, 0, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (effectiveDock == null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 28, bottom: 14),
+                  child: Row(
+                    children: [
+                      const Text(
+                        "Apps & Up Next",
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const Spacer(),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.keyboard_arrow_up_rounded, size: 16, color: Colors.white.withOpacity(0.45)),
+                          const SizedBox(width: 2),
+                          Text(
+                            "Home",
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white.withOpacity(0.45),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              for (final app in feedApps)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: _AppFeedRow(
+                    key: ValueKey("feed-row:${app.packageName}"),
+                    app: app,
+                    programs: marqueeService.appFeeds[app.packageName] ?? const [],
+                  ),
+                ),
+              if (filteredSections.isNotEmpty) ...[
+                if (feedApps.isNotEmpty) const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.only(right: 28),
+                  child: _LauncherSections(sections: filteredSections),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+
     return SingleChildScrollView(
       controller: scrollController,
-      padding: const EdgeInsets.fromLTRB(28, 22, 0, 32),
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 28, bottom: 14),
-            child: Row(
-              children: [
-                const Text(
-                  "Apps & Up Next",
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: Colors.white,
-                  ),
+          if (effectiveDock != null)
+            _TopAppsShelf(
+              category: effectiveDock,
+              peekingOnly: peekingOnly,
+            ),
+          belowFold,
+        ],
+      ),
+    );
+  }
+}
+
+class _TopAppsShelf extends StatelessWidget {
+  static const double cardHeight = 54;
+
+  final Category category;
+  final bool peekingOnly;
+
+  const _TopAppsShelf({
+    required this.category,
+    required this.peekingOnly,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final List<App> apps = category.applications;
+
+    return Padding(
+      key: const Key("peeking-apps-shelf"),
+      padding: const EdgeInsets.fromLTRB(48, 8, 48, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(
+                "Apps",
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.2,
+                  color: Colors.white.withOpacity(peekingOnly ? 0.72 : 0.92),
                 ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                peekingOnly ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_up_rounded,
+                size: 16,
+                color: Colors.white.withOpacity(peekingOnly ? 0.56 : 0.65),
+              ),
+              if (!peekingOnly) ...[
                 const Spacer(),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.keyboard_arrow_up_rounded, size: 16, color: Colors.white.withOpacity(0.45)),
+                    Icon(Icons.keyboard_arrow_up_rounded, size: 15, color: Colors.white.withOpacity(0.45)),
                     const SizedBox(width: 2),
                     Text(
                       "Home",
@@ -187,27 +297,45 @@ class AppsUpNextPage extends StatelessWidget {
                   ],
                 ),
               ],
-            ),
+            ],
           ),
-          for (final app in feedApps)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: _AppFeedRow(
-                key: ValueKey("feed-row:${app.packageName}"),
-                app: app,
-                programs: marqueeService.appFeeds[app.packageName] ?? const [],
-              ),
-            ),
-          if (filteredSections.isNotEmpty) ...[
-            if (feedApps.isNotEmpty) const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.only(right: 28),
-              child: _LauncherSections(sections: filteredSections),
-            ),
-          ],
+          const SizedBox(height: 6),
+          SizedBox(
+            height: cardHeight,
+            child: apps.isEmpty
+                ? const SizedBox.shrink()
+                : ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    clipBehavior: Clip.none,
+                    itemCount: apps.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (context, index) => RepaintBoundary(
+                      key: Key("top-app:${apps[index].packageName}"),
+                      child: AppCard(
+                        category: category,
+                        application: apps[index],
+                        autofocus: false,
+                        onMove: (direction) => _onMove(context, category, direction, index),
+                        onMoveEnd: () => context.read<AppsService>().saveApplicationOrderInCategory(category),
+                      ),
+                    ),
+                  ),
+          ),
         ],
       ),
     );
+  }
+
+  void _onMove(BuildContext context, Category category, AxisDirection direction, int index) {
+    int newIndex;
+    if (direction == AxisDirection.right && index < category.applications.length - 1) {
+      newIndex = index + 1;
+    } else if (direction == AxisDirection.left && index > 0) {
+      newIndex = index - 1;
+    } else {
+      return;
+    }
+    context.read<AppsService>().reorderApplication(category, index, newIndex);
   }
 }
 

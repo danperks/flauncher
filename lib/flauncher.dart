@@ -16,17 +16,23 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:math';
 
 import 'package:flauncher/custom_traversal_policy.dart';
+import 'package:flauncher/flauncher_channel.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/launcher_state.dart';
+import 'package:flauncher/providers/marquee_service.dart';
 import 'package:flauncher/providers/now_playing_service.dart';
+import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
-import 'package:flauncher/widgets/home/app_dock.dart';
 import 'package:flauncher/widgets/home/apps_up_next_page.dart';
 import 'package:flauncher/widgets/home/camera_card.dart';
+import 'package:flauncher/widgets/home/continue_watching_card.dart';
+import 'package:flauncher/widgets/home/discovery_card.dart';
 import 'package:flauncher/widgets/home/glass_clock_card.dart';
 import 'package:flauncher/widgets/home/hero_marquee.dart';
+import 'package:flauncher/widgets/home/hero_search_bar.dart';
 import 'package:flauncher/widgets/home/now_playing_card.dart';
 import 'package:flauncher/widgets/home/search_modal.dart';
 import 'package:flauncher/widgets/launcher_alternative_view.dart';
@@ -47,34 +53,73 @@ class FLauncher extends StatefulWidget {
 class _FLauncherState extends State<FLauncher> {
   static const Duration _pageTransitionDuration = Duration(milliseconds: 450);
 
-  final FocusNode _marqueeFocusNode = FocusNode(debugLabel: "marquee");
   final FocusNode _searchFocusNode = FocusNode(debugLabel: "search");
+  final FocusNode _voiceSearchFocusNode = FocusNode(debugLabel: "voice-search");
   final FocusNode _settingsFocusNode = FocusNode(debugLabel: "settings");
+  final FocusNode _continueWatchingFocusNode = FocusNode(debugLabel: "continue-watching");
   final FocusNode _cameraFocusNode = FocusNode(debugLabel: "camera");
   final ScrollController _page2ScrollController = ScrollController();
   bool _showingAllApps = false;
   bool _searchOpen = false;
+  bool _listeningVoice = false;
 
   @override
   void dispose() {
-    _marqueeFocusNode.dispose();
     _searchFocusNode.dispose();
+    _voiceSearchFocusNode.dispose();
     _settingsFocusNode.dispose();
+    _continueWatchingFocusNode.dispose();
     _cameraFocusNode.dispose();
     _page2ScrollController.dispose();
     super.dispose();
   }
 
-  Future<void> _openSearch(BuildContext context) async {
+  FLauncherChannel _resolveChannel(BuildContext context) {
+    try {
+      return Provider.of<FLauncherChannel>(context, listen: false);
+    } catch (_) {
+      return FLauncherChannel();
+    }
+  }
+
+  Future<void> _openSearch(BuildContext context, {String? initialQuery}) async {
     if (_searchOpen) {
       return;
     }
     _searchOpen = true;
     try {
-      await showSearchModal(context);
+      await showSearchModal(context, initialQuery: initialQuery);
     } finally {
       _searchOpen = false;
     }
+  }
+
+  Future<void> _startVoiceSearch(BuildContext context) async {
+    if (_searchOpen || _listeningVoice) {
+      return;
+    }
+    setState(() => _listeningVoice = true);
+    String? spoken;
+    try {
+      spoken = await _resolveChannel(context).startVoiceSearch();
+    } catch (_) {
+      spoken = null;
+    } finally {
+      if (mounted) {
+        setState(() => _listeningVoice = false);
+      }
+    }
+    if (mounted && spoken != null && spoken.trim().isNotEmpty) {
+      await _openSearch(context, initialQuery: spoken.trim());
+    }
+  }
+
+  bool _focusContinueWatching() {
+    if (_continueWatchingFocusNode.context != null && _continueWatchingFocusNode.canRequestFocus) {
+      _continueWatchingFocusNode.requestFocus();
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -95,15 +140,15 @@ class _FLauncherState extends State<FLauncher> {
       child: Stack(
         children: [
           Consumer<WallpaperService>(
-            builder: (_, wallpaperService, __) => _wallpaper(context, wallpaperService)
+            builder: (_, wallpaperService, __) => _wallpaper(context, wallpaperService),
           ),
           Consumer<LauncherState>(
             builder: (_, state, child) => Visibility(
               child: child!,
               replacement: const Center(
-                child: AlternativeLauncherView()
+                child: AlternativeLauncherView(),
               ),
-              visible: state.launcherVisible
+              visible: state.launcherVisible,
             ),
             child: Scaffold(
               backgroundColor: Colors.transparent,
@@ -111,35 +156,32 @@ class _FLauncherState extends State<FLauncher> {
                 builder: (context, appsService, _) {
                   if (appsService.initialized) {
                     return _home(context, appsService);
-                  }
-                  else {
+                  } else {
                     return _emptyState(context);
                   }
-                }
-              )
-            )
-          )
-        ]
-      )
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
     ),
   );
 
-  /// Two stacked full-screen pages: the hero (marquee, clock, dock) and the regular
-  /// launcher sections, which slide into view when one of their apps gets focus.
+  /// Two vertically stacked pages: Page 1 (Search-first + Widgets Bento row) occupies
+  /// `heroHeight = height - peekHeight`, leaving the top `peekHeight` (~90dp) of Page 2's
+  /// Apps shelf visibly peeking at the bottom edge until focus moves down.
   Widget _home(BuildContext context, AppsService appsService) => LayoutBuilder(
     builder: (context, constraints) {
       final double height = constraints.maxHeight;
+      final double peekHeight = min(90.0, height * 0.18);
+      final double heroHeight = height - peekHeight;
       final Category? dockCategory = appsService.dockCategory;
       final List<LauncherSection> sections = appsService.launcherSections
           .where((section) => section != dockCategory)
           .toList(growable: false);
 
-      final Widget heroPage = RepaintBoundary(
-        child: _heroPage(dockCategory, constraints.maxWidth),
-      );
-      final Widget sectionsPage = RepaintBoundary(
-        child: _sectionsPage(sections),
-      );
+      final Widget heroPage = _heroPage(context);
 
       return Stack(
         children: [
@@ -167,23 +209,31 @@ class _FLauncherState extends State<FLauncher> {
               duration: _pageTransitionDuration,
               curve: Curves.easeInOutCubic,
               builder: (context, progress, _) {
-                final bool paintPage2 = _showingAllApps || progress > 0;
+                final bool peekingOnly = !_showingAllApps && progress == 0;
                 return Transform.translate(
-                  offset: Offset(0, -height * progress),
+                  offset: Offset(0, -heroHeight * progress),
                   child: OverflowBox(
                     alignment: Alignment.topCenter,
-                    minHeight: height * 2,
-                    maxHeight: height * 2,
+                    minHeight: heroHeight + height,
+                    maxHeight: heroHeight + height,
                     child: Column(
                       children: [
-                        SizedBox(height: height, child: heroPage),
+                        SizedBox(
+                          height: heroHeight,
+                          child: RepaintBoundary(
+                            child: Opacity(
+                              opacity: progress < 1.0 ? 1.0 : 0.0,
+                              child: heroPage,
+                            ),
+                          ),
+                        ),
                         SizedBox(
                           height: height,
-                          child: TickerMode(
-                            enabled: paintPage2,
-                            child: Opacity(
-                              opacity: paintPage2 ? 1.0 : 0.0,
-                              child: sectionsPage,
+                          child: RepaintBoundary(
+                            child: _sectionsPage(
+                              dockCategory,
+                              sections,
+                              peekingOnly: peekingOnly,
                             ),
                           ),
                         ),
@@ -194,64 +244,123 @@ class _FLauncherState extends State<FLauncher> {
               },
             ),
           ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 24,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: _showingAllApps ? 0.0 : 1.0,
+                duration: _pageTransitionDuration,
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x0005070B), Color(0xCC05070B)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       );
-    }
+    },
   );
 
-  Widget _heroPage(Category? dockCategory, double width) => Stack(
+  Widget _heroPage(BuildContext context) => Stack(
     children: [
       Positioned(
-        left: 48,
-        top: 40,
-        width: width * 0.44,
-        child: HeroDetails(focusNode: _marqueeFocusNode),
+        top: 16,
+        right: 28,
+        child: GlassClockCard(
+          settingsFocusNode: _settingsFocusNode,
+        ),
       ),
       Positioned(
-        top: 20,
-        right: 28,
-        child: Selector<NowPlayingService, bool>(
-          selector: (_, nowPlaying) => nowPlaying.hasSession,
-          builder: (context, hasNowPlaying, _) => Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              GlassClockCard(
-                settingsFocusNode: _settingsFocusNode,
-                searchFocusNode: _searchFocusNode,
-                onSearch: () => _openSearch(context),
-              ),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 260),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topRight,
-                child: hasNowPlaying
-                    ? const Padding(
-                        padding: EdgeInsets.only(top: 10),
-                        child: NowPlayingCard(),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-              SizedBox(height: hasNowPlaying ? 10 : 12),
-              CameraCard(
-                focusNode: _cameraFocusNode,
-                paused: _showingAllApps,
-                compact: hasNowPlaying,
-              ),
-            ],
+        top: 108,
+        left: 0,
+        right: 0,
+        child: Center(
+          child: HeroSearchBar(
+            searchFocusNode: _searchFocusNode,
+            voiceSearchFocusNode: _voiceSearchFocusNode,
+            onSearch: () => _openSearch(context),
+            onVoiceSearch: () => _startVoiceSearch(context),
+            onArrowDown: _focusContinueWatching,
+            listeningVoice: _listeningVoice,
           ),
         ),
       ),
       Positioned(
         left: 28,
         right: 28,
-        bottom: 22,
-        child: AppDock(category: dockCategory),
+        bottom: 16,
+        height: ContinueWatchingCard.cardHeight,
+        child: _widgetsBentoRow(context),
       ),
     ],
   );
 
-  Widget _sectionsPage(List<LauncherSection> sections) => Focus(
+  Widget _widgetsBentoRow(BuildContext context) =>
+      Selector2<NowPlayingService, SettingsService, ({bool hasNowPlaying, bool showCamera})>(
+        selector: (_, nowPlaying, settings) => (
+          hasNowPlaying: nowPlaying.hasSession,
+          showCamera: settings.showCameraWidget,
+        ),
+        builder: (context, layout, _) {
+          final double gap = layout.hasNowPlaying ? 10 : 12;
+          final int cwMaxItems = layout.hasNowPlaying ? 1 : 2;
+          final MarqueeService marquee = context.watch<MarqueeService>();
+          final Set<String> excludedTitles = selectContinueWatchingPrograms(
+            appFeeds: marquee.appFeeds,
+            items: marquee.items,
+            maxItems: cwMaxItems,
+          ).map((p) => p.title.trim().toLowerCase()).toSet();
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: layout.hasNowPlaying ? 1 : 2,
+                child: ContinueWatchingCard(
+                  primaryFocusNode: _continueWatchingFocusNode,
+                  maxItems: cwMaxItems,
+                  onEmptyActivate: () => _openSearch(context),
+                ),
+              ),
+              if (layout.hasNowPlaying) ...[
+                SizedBox(width: gap),
+                const NowPlayingCard(),
+              ],
+              if (layout.showCamera) ...[
+                SizedBox(width: gap),
+                CameraCard(
+                  focusNode: _cameraFocusNode,
+                  paused: _showingAllApps,
+                  compact: layout.hasNowPlaying,
+                ),
+              ],
+              SizedBox(width: gap),
+              Expanded(
+                flex: 1,
+                child: DiscoveryCard(
+                  excludedTitles: excludedTitles,
+                  onEmptyActivate: () => _openSearch(context),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+
+  Widget _sectionsPage(
+    Category? dockCategory,
+    List<LauncherSection> sections, {
+    required bool peekingOnly,
+  }) => Focus(
     canRequestFocus: false,
     skipTraversal: true,
     onFocusChange: (focused) {
@@ -265,14 +374,16 @@ class _FLauncherState extends State<FLauncher> {
       }
     },
     onKeyEvent: (node, event) {
-      if (event is KeyDownEvent
-          && (event.logicalKey == LogicalKeyboardKey.goBack || event.logicalKey == LogicalKeyboardKey.escape)) {
-        (_marqueeFocusNode.context != null ? _marqueeFocusNode : _settingsFocusNode).requestFocus();
+      if (event is KeyDownEvent &&
+          (event.logicalKey == LogicalKeyboardKey.goBack || event.logicalKey == LogicalKeyboardKey.escape)) {
+        _searchFocusNode.requestFocus();
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
     },
     child: AppsUpNextPage(
+      dockCategory: dockCategory,
+      peekingOnly: peekingOnly,
       sections: sections,
       scrollController: _page2ScrollController,
     ),
@@ -286,11 +397,13 @@ class _FLauncherState extends State<FLauncher> {
         key: const Key("background"),
         fit: BoxFit.cover,
         height: physicalSize.height,
-        width: physicalSize.width
+        width: physicalSize.width,
       );
-    }
-    else {
-      return Container(key: const Key("background"), decoration: BoxDecoration(gradient: wallpaperService.gradient.gradient));
+    } else {
+      return Container(
+        key: const Key("background"),
+        decoration: BoxDecoration(gradient: wallpaperService.gradient.gradient),
+      );
     }
   }
 

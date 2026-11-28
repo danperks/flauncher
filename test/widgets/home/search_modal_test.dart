@@ -355,7 +355,55 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets("opens from GlassClockCard Search icon and FLauncher Search key, and closes on Escape", (tester) async {
+    testWidgets("supports initialQuery by running Cinemeta search immediately", (tester) async {
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferencesStorePlatform.instance = InMemorySharedPreferencesStore.empty();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+      final settingsService = SettingsService(prefs);
+      final marqueeService = _FakeMarqueeService();
+      final searchService = SearchService(
+        fetchJson: (uri) async {
+          if (uri.path.contains("/catalog/movie/")) {
+            return {
+              "metas": [
+                {"id": "tt0133093", "type": "movie", "name": "The Matrix", "releaseInfo": "1999", "imdbRating": "8.7"},
+              ],
+            };
+          }
+          return {"metas": []};
+        },
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SettingsService>.value(value: settingsService),
+            ChangeNotifierProvider<MarqueeService>.value(value: marqueeService),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: SearchModal(
+                searchService: searchService,
+                initialQuery: "matrix",
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text("The Matrix"), findsOneWidget);
+      expect(find.byKey(const Key("search-clear-button")), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("opens from HeroSearchBar and FLauncher Search key, and closes on Escape", (tester) async {
       tester.view.physicalSize = const Size(1920, 1080);
       tester.view.devicePixelRatio = 2.0;
       tester.platformDispatcher.textScaleFactorTestValue = 0.25;
@@ -419,9 +467,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // 1. Open via GlassClockCard Search button
-      expect(find.byKey(const Key("clock-search-button")), findsOneWidget);
-      await tester.tap(find.byKey(const Key("clock-search-button")));
+      // Duplicate small search button in GlassClockCard is removed
+      expect(find.byKey(const Key("clock-search-button")), findsNothing);
+
+      // 1. Open via centered HeroSearchBar pill
+      expect(find.byKey(const Key("hero-search-pill")), findsOneWidget);
+      await tester.tap(find.byKey(const Key("hero-search-pill")));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.byType(SearchModal), findsOneWidget);

@@ -32,7 +32,6 @@ import 'package:flauncher/providers/network_service.dart';
 import 'package:flauncher/providers/now_playing_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
-import 'package:flauncher/widgets/home/app_dock.dart';
 import 'package:flauncher/widgets/home/apps_up_next_page.dart';
 import 'package:flauncher/widgets/home/camera_card.dart';
 import 'package:flauncher/widgets/home/glass.dart';
@@ -314,7 +313,7 @@ void main() {
       expect(find.byKey(const Key("now-playing-play-pause")), findsNothing);
     });
 
-    testWidgets("stacks Clock + Now Playing + compact Camera cleanly above AppDock on 1920x1080 @2x", (tester) async {
+    testWidgets("aligns Now Playing and compact Camera at 164dp height in Bento row on 1920x1080 @2x", (tester) async {
       tester.view.physicalSize = const Size(1920, 1080);
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -367,27 +366,22 @@ void main() {
               body: Stack(
                 children: [
                   Positioned(
-                    top: 20,
+                    top: 16,
                     right: 28,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
+                    child: GlassClockCard(settingsFocusNode: settingsFocus),
+                  ),
+                  Positioned(
+                    left: 28,
+                    right: 28,
+                    bottom: 106,
+                    height: NowPlayingCard.cardHeight,
+                    child: Row(
                       children: [
-                        GlassClockCard(settingsFocusNode: settingsFocus),
-                        const Padding(
-                          padding: EdgeInsets.only(top: 10),
-                          child: NowPlayingCard(),
-                        ),
-                        const SizedBox(height: 10),
+                        const NowPlayingCard(),
+                        const SizedBox(width: 10),
                         CameraCard(focusNode: cameraFocus, paused: false, compact: true),
                       ],
                     ),
-                  ),
-                  const Positioned(
-                    left: 28,
-                    right: 28,
-                    bottom: 22,
-                    child: AppDock(category: null),
                   ),
                 ],
               ),
@@ -401,11 +395,13 @@ void main() {
       final clockRect = tester.getRect(find.byType(GlassClockCard));
       final nowPlayingRect = tester.getRect(find.byType(NowPlayingCard));
       final cameraRect = tester.getRect(find.byType(CameraCard));
-      final dockRect = tester.getRect(find.byType(AppDock));
 
-      expect(nowPlayingRect.top, greaterThanOrEqualTo(clockRect.bottom));
-      expect(cameraRect.top, greaterThanOrEqualTo(nowPlayingRect.bottom));
-      expect(dockRect.top, greaterThan(cameraRect.bottom + 12));
+      expect(nowPlayingRect.top, greaterThan(clockRect.bottom));
+      expect(nowPlayingRect.height, closeTo(164, 0.5));
+      expect(nowPlayingRect.width, closeTo(242, 0.5));
+      expect(cameraRect.height, closeTo(164, 0.5));
+      expect(cameraRect.width, closeTo(204, 0.5));
+      expect(cameraRect.left, greaterThanOrEqualTo(nowPlayingRect.right + 10));
     });
   });
 
@@ -447,13 +443,11 @@ void main() {
       addTearDown(nowPlayingService.dispose);
 
       final heroFocus = FocusNode(debugLabel: "hero");
-      final searchFocus = FocusNode(debugLabel: "search");
       final settingsFocus = FocusNode(debugLabel: "settings");
       final cameraFocus = FocusNode(debugLabel: "camera");
       final dockLeftFocus = FocusNode(debugLabel: "dock-left");
       final dockRightFocus = FocusNode(debugLabel: "dock-right");
       addTearDown(heroFocus.dispose);
-      addTearDown(searchFocus.dispose);
       addTearDown(settingsFocus.dispose);
       addTearDown(cameraFocus.dispose);
       addTearDown(dockLeftFocus.dispose);
@@ -491,7 +485,7 @@ void main() {
                       ),
                       Positioned(
                         left: 48,
-                        top: 175,
+                        top: 220,
                         child: FocusGlow(
                           focusNode: heroFocus,
                           onActivate: () {},
@@ -507,7 +501,6 @@ void main() {
                           children: [
                             GlassClockCard(
                               settingsFocusNode: settingsFocus,
-                              searchFocusNode: searchFocus,
                             ),
                             const Padding(
                               padding: EdgeInsets.only(top: 10),
@@ -563,19 +556,7 @@ void main() {
       await tester.pump();
       expect(settingsFocus.hasFocus, isTrue);
 
-      // Left from Settings -> Search icon -> Right back to Settings -> Left to Search -> Left to Hero
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pump();
-      expect(searchFocus.hasFocus, isTrue);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      expect(settingsFocus.hasFocus, isTrue);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pump();
-      expect(searchFocus.hasFocus, isTrue);
-
+      // Left from Settings -> Hero
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pump();
       expect(heroFocus.hasFocus, isTrue);
@@ -705,40 +686,42 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Page 2 starts hidden (opacity 0) while on Page 1, and zero BackdropFilters exist
+      // Below-the-fold Page 2 content starts hidden while on Page 1, and zero BackdropFilters exist
       expect(find.byType(BackdropFilter), findsNothing);
-      final page2OpacityBefore = tester.widget<Opacity>(
-        find.ancestor(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
+      final belowFoldOpacityBefore = tester.widget<Opacity>(
+        find.descendant(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
       );
-      expect(page2OpacityBefore.opacity, 0.0);
+      expect(belowFoldOpacityBefore.opacity, 0.0);
 
-      // Dock app has autofocus on Page 1
-      final dockAppFinder = find.descendant(of: find.byType(AppDock), matching: find.byType(InkWell));
-      expect(Focus.of(tester.element(dockAppFinder.first)).hasFocus, isTrue);
+      // Search bar has autofocus on Page 1
+      final searchPillFinder = find.byKey(const Key("hero-search-pill"));
+      expect(Focus.of(tester.element(find.descendant(of: searchPillFinder, matching: find.byType(GestureDetector)).first)).hasFocus, isTrue);
 
-      // Pressing D-pad Down from AppDock must move focus into Page 2
+      // Pressing D-pad Down from Search -> Continue Watching, then Down -> peeking Apps row slides Page 2 up
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      final page2OpacityAfter = tester.widget<Opacity>(
-        find.ancestor(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
+      final belowFoldOpacityAfter = tester.widget<Opacity>(
+        find.descendant(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
       );
-      expect(page2OpacityAfter.opacity, 1.0);
+      expect(belowFoldOpacityAfter.opacity, 1.0);
       final page2FocusElement = tester.element(
-        find.descendant(of: find.byType(AppsUpNextPage), matching: find.byType(InkWell)).first,
+        find.descendant(of: find.byKey(const Key("peeking-apps-shelf")), matching: find.byType(InkWell)).first,
       );
       expect(Focus.of(page2FocusElement).hasFocus, isTrue);
 
-      // Pressing Escape/Back returns to Page 1 and hides Page 2 again once settled
+      // Pressing Escape/Back returns to Page 1 Search bar and hides below-the-fold Page 2 content
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      final page2OpacityReturned = tester.widget<Opacity>(
-        find.ancestor(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
+      final belowFoldOpacityReturned = tester.widget<Opacity>(
+        find.descendant(of: find.byType(AppsUpNextPage), matching: find.byType(Opacity)).first,
       );
-      expect(page2OpacityReturned.opacity, 0.0);
+      expect(belowFoldOpacityReturned.opacity, 0.0);
       expect(tester.takeException(), isNull);
     });
   });

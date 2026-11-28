@@ -82,6 +82,7 @@ void main() {
     final settingsCenter = tester.getCenter(find.byIcon(Icons.settings_outlined));
     expect(settingsCenter.dy, greaterThan(wifiCenter.dy));
     expect((settingsCenter.dx - wifiCenter.dx).abs(), lessThan(8));
+    expect(find.byKey(const Key("clock-search-button")), findsNothing);
   });
 
   testWidgets("CameraCard hides when unconfigured or disabled", (tester) async {

@@ -34,9 +34,12 @@ String appNameFor(BuildContext context, String packageName, {String? fallback}) 
     context.read<AppsService>().applications.firstWhereOrNull((app) => app.packageName == packageName)?.name
         ?? (fallback?.isNotEmpty == true ? fallback! : packageName);
 
-/// Full-bleed crossfading artwork of the current marquee item, with legibility scrims.
+/// Full-bleed crossfading atmospheric artwork of the current marquee item,
+/// heavily darkened with legibility scrims for the search-first homepage.
 class HeroBackdrop extends StatelessWidget {
-  const HeroBackdrop({super.key});
+  final double artworkOpacity;
+
+  const HeroBackdrop({super.key, this.artworkOpacity = 0.30});
 
   @override
   Widget build(BuildContext context) {
@@ -48,10 +51,14 @@ class HeroBackdrop extends StatelessWidget {
         precacheImage(TvArtworkImage.forUri(program.logoUri!, maxWidth: 840), context, onError: (_, __) {});
       }
       final List<TvProgram> items = marquee.items;
-      final TvProgram upcoming = items[(marquee.currentIndex + 1) % items.length];
-      precacheImage(TvArtworkImage.forUri(upcoming.backdropUri!), context, onError: (_, __) {});
-      if (upcoming.logoUri != null) {
-        precacheImage(TvArtworkImage.forUri(upcoming.logoUri!, maxWidth: 840), context, onError: (_, __) {});
+      if (items.isNotEmpty) {
+        final TvProgram upcoming = items[(marquee.currentIndex + 1) % items.length];
+        if (upcoming.backdropUri != null) {
+          precacheImage(TvArtworkImage.forUri(upcoming.backdropUri!), context, onError: (_, __) {});
+        }
+        if (upcoming.logoUri != null) {
+          precacheImage(TvArtworkImage.forUri(upcoming.logoUri!, maxWidth: 840), context, onError: (_, __) {});
+        }
       }
     }
 
@@ -59,57 +66,49 @@ class HeroBackdrop extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 900),
-          switchInCurve: Curves.easeOut,
-          switchOutCurve: Curves.easeIn,
-          layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, if (current != null) current]),
-          child: program == null
-              ? const SizedBox.expand(key: ValueKey("no-backdrop"))
-              : Image(
-                  key: ValueKey(program.backdropUri),
-                  image: TvArtworkImage.forUri(program.backdropUri!),
-                  fit: BoxFit.cover,
-                  alignment: Alignment.topRight,
-                  errorBuilder: (_, __, ___) => const SizedBox.expand(),
-                  frameBuilder: (context, child, frame, wasSynchronouslyLoaded) => AnimatedOpacity(
-                    opacity: frame == null ? 0 : 1,
-                    duration: const Duration(milliseconds: 500),
-                    child: child,
+          const ColoredBox(color: Color(0xFF07090F)),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 900),
+            switchInCurve: Curves.easeOut,
+            switchOutCurve: Curves.easeIn,
+            layoutBuilder: (current, previous) =>
+                Stack(fit: StackFit.expand, children: [...previous, if (current != null) current]),
+            child: program == null || program.backdropUri == null
+                ? const SizedBox.expand(key: ValueKey("no-backdrop"))
+                : Image(
+                    key: ValueKey(program.backdropUri),
+                    image: TvArtworkImage.forUri(program.backdropUri!),
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
+                    errorBuilder: (_, __, ___) => const SizedBox.expand(),
+                    frameBuilder: (context, child, frame, wasSynchronouslyLoaded) => AnimatedOpacity(
+                      opacity: frame == null ? 0 : artworkOpacity,
+                      duration: const Duration(milliseconds: 500),
+                      child: child,
+                    ),
                   ),
-                ),
-        ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [Color(0xF0000000), Color(0xB3000000), Color(0x33000000), Color(0x00000000)],
-              stops: [0, 0.32, 0.62, 0.85],
+          ),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: Alignment(0, -0.25),
+                radius: 1.15,
+                colors: [Color(0x55080B12), Color(0xCC06080D), Color(0xEB05070B)],
+                stops: [0.0, 0.62, 1.0],
+              ),
             ),
           ),
-        ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.bottomCenter,
-              end: Alignment.topCenter,
-              colors: [Color(0xF2000000), Color(0x99000000), Color(0x00000000)],
-              stops: [0, 0.3, 0.62],
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [Color(0xF205070B), Color(0x9906080D), Color(0x3306080D)],
+                stops: [0.0, 0.42, 1.0],
+              ),
             ),
           ),
-        ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0x66000000), Color(0x00000000)],
-              stops: [0, 0.3],
-            ),
-          ),
-        ),
-      ],
+        ],
       ),
     );
   }
