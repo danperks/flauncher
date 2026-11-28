@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'package:collection/collection.dart';
+
 // TvContract aspect ratio constants.
 const int _aspectRatio16x9 = 0;
 const int _aspectRatio3x2 = 1;
@@ -48,13 +50,20 @@ class MarqueeSource {
 }
 
 class TvProgram {
+  static const String stremioPackage = "com.stremio.one";
+  static const String itvxPackage = "air.ITVMobilePlayer";
+  static const String youtubePackage = "com.google.android.youtube.tv";
+  static const String netflixPackage = "com.netflix.ninja";
+
   final int id;
   final String sourceId;
   final String packageName;
   final TvProgramKind kind;
   final String? channelName;
+  final String? channelKey;
   final String title;
   final String? episodeTitle;
+  final String? author;
   final String? description;
   final String? backdropUri;
   final List<String> genres;
@@ -76,7 +85,9 @@ class TvProgram {
     required this.kind,
     required this.title,
     this.channelName,
+    this.channelKey,
     this.episodeTitle,
+    this.author,
     this.description,
     this.backdropUri,
     this.genres = const [],
@@ -93,7 +104,12 @@ class TvProgram {
   });
 
   /// Builds a program from a raw TvProvider row, or returns null when it can't be featured.
-  static TvProgram? fromProviderRow(Map<dynamic, dynamic> row, TvProgramKind kind, {String? channelName}) {
+  static TvProgram? fromProviderRow(
+    Map<dynamic, dynamic> row,
+    TvProgramKind kind, {
+    String? channelName,
+    String? channelKey,
+  }) {
     final String? packageName = _string(row["package_name"]);
     final String? title = _string(row["title"]);
     if (packageName == null || title == null || row["browsable"] == 0) {
@@ -115,8 +131,10 @@ class TvProgram {
       packageName: packageName,
       kind: kind,
       channelName: channelName,
+      channelKey: channelKey,
       title: title,
       episodeTitle: _string(row["episode_title"]) == title ? null : _string(row["episode_title"]),
+      author: _string(row["author"]),
       description: _string(row["short_description"]) ?? _string(row["long_description"]),
       backdropUri: backdropUri,
       genres: _genres(_string(row["canonical_genre"])),
@@ -132,6 +150,45 @@ class TvProgram {
       lastEngagement: _int(row["last_engagement_time_utc_millis"]) ?? 0,
     );
   }
+
+  /// Compact 1-line subtitle for horizontal media cards ("S1 E2", YouTube channel, etc.).
+  String? get cardSubtitle {
+    if (seasonNumber != null || episodeNumber != null) {
+      final String ep = [
+        if (seasonNumber != null) "S$seasonNumber",
+        if (episodeNumber != null) "E$episodeNumber",
+      ].join(" ");
+      return episodeTitle != null ? "$ep · $episodeTitle" : ep;
+    }
+    if (episodeTitle != null) {
+      return episodeTitle;
+    }
+    if (author != null) {
+      return author;
+    }
+    if (packageName == youtubePackage && description != null) {
+      return description;
+    }
+    if (kind == TvProgramKind.watchNext) {
+      return "Continue Watching";
+    }
+    if (channelName != null && channelName!.isNotEmpty && channelName!.toLowerCase() != "netflix") {
+      return channelName;
+    }
+    if (releaseYear != null) {
+      return releaseYear;
+    }
+    if (durationMillis != null && durationMillis! > 0) {
+      return formatDuration(Duration(milliseconds: durationMillis!));
+    }
+    if (genres.isNotEmpty) {
+      return genres.first;
+    }
+    return null;
+  }
+
+  /// True when the program has meaningful resume progress worth displaying on a card.
+  bool get hasResumeProgress => progress != null && progress! >= 0.01;
 
   /// "2026 · ACTION, HORROR · 1 H 29 MIN · 15" style metadata parts.
   List<String> get metadata => [
@@ -243,40 +300,60 @@ class TvProgram {
 class MarqueeCatalog {
   final List<MarqueeSource> sources;
   final List<TvProgram> programs;
+  final Map<String, List<TvProgram>> programsByPackage;
 
-  const MarqueeCatalog(this.sources, this.programs);
+  const MarqueeCatalog(this.sources, this.programs, [this.programsByPackage = const {}]);
 
-  static const MarqueeCatalog empty = MarqueeCatalog([], []);
+  static const MarqueeCatalog empty = MarqueeCatalog([], [], {});
 
   /// Groups raw TvProvider rows into sources and interleaves their programs so a single app
   /// doesn't dominate the marquee. Recent Watch Next entries come first.
+  /// Also builds full curated, deduplicated feeds per package for the Apps & Up Next page.
   factory MarqueeCatalog.fromProviderRows({
     required List<Map<dynamic, dynamic>> channels,
     required List<Map<dynamic, dynamic>> previewPrograms,
     required List<Map<dynamic, dynamic>> watchNextPrograms,
     int maxPrograms = 40,
+    int maxProgramsPerApp = 25,
   }) {
-    final Map<int, String> channelNames = {
-      for (final channel in channels)
-        if (channel["_id"] is int) channel["_id"] as int: TvProgram._string(channel["display_name"]) ?? ""
-    };
+    final Map<int, String> channelNames = {};
+    final Map<int, String?> channelKeys = {};
+    for (final channel in channels) {
+      final int? id = TvProgram._int(channel["_id"]);
+      if (id != null) {
+        channelNames[id] = TvProgram._string(channel["display_name"]) ?? "";
+        channelKeys[id] = TvProgram._string(channel["internal_provider_id"])
+            ?? TvProgram._string(channel["system_channel_key"]);
+      }
+    }
 
     final List<TvProgram> previews = previewPrograms
-        .map((row) => TvProgram.fromProviderRow(row, TvProgramKind.preview,
-            channelName: channelNames[TvProgram._int(row["channel_id"])] ?? ""))
+        .map((row) {
+          final int? channelId = TvProgram._int(row["channel_id"]);
+          return TvProgram.fromProviderRow(
+            row,
+            TvProgramKind.preview,
+            channelName: channelNames[channelId] ?? "",
+            channelKey: channelKeys[channelId],
+          );
+        })
         .whereType<TvProgram>()
         .toList();
-    previews.sort((a, b) => b.weight.compareTo(a.weight));
+    mergeSort(previews, compare: (a, b) => b.weight.compareTo(a.weight));
 
     final List<TvProgram> watchNext = watchNextPrograms
         .map((row) => TvProgram.fromProviderRow(row, TvProgramKind.watchNext))
         .whereType<TvProgram>()
         .toList();
-    watchNext.sort((a, b) => b.lastEngagement.compareTo(a.lastEngagement));
+    mergeSort(watchNext, compare: (a, b) => b.lastEngagement.compareTo(a.lastEngagement));
+
+    final List<TvProgram> allPrograms = [...watchNext, ...previews];
 
     final Map<String, List<TvProgram>> bySource = {};
-    for (final program in [...watchNext, ...previews]) {
+    final Map<String, List<TvProgram>> rawByPackage = {};
+    for (final program in allPrograms) {
       bySource.putIfAbsent(program.sourceId, () => []).add(program);
+      rawByPackage.putIfAbsent(program.packageName, () => []).add(program);
     }
 
     final List<MarqueeSource> sources = bySource.values.map((programs) => MarqueeSource(
@@ -301,7 +378,77 @@ class MarqueeCatalog {
       });
     }
 
-    return MarqueeCatalog(sources, interleaved);
+    final Map<String, List<TvProgram>> curatedByPackage = {
+      for (final entry in rawByPackage.entries)
+        entry.key: _curatePackageFeed(entry.key, entry.value, maxItems: maxProgramsPerApp),
+    };
+
+    return MarqueeCatalog(sources, interleaved, curatedByPackage);
+  }
+
+  static List<TvProgram> _curatePackageFeed(
+    String packageName,
+    List<TvProgram> programs, {
+    required int maxItems,
+  }) {
+    final List<TvProgram> sorted = List<TvProgram>.of(programs);
+    mergeSort(sorted, compare: (a, b) => _channelPriority(packageName, a).compareTo(_channelPriority(packageName, b)));
+
+    final Set<String> seenTitles = {};
+    final Set<String> seenIntents = {};
+    final List<TvProgram> deduped = [];
+
+    for (final program in sorted) {
+      final String normalizedTitle = program.title.trim().toLowerCase();
+      final String? intentUri = program.intentUri;
+      if (seenTitles.contains(normalizedTitle) || (intentUri != null && seenIntents.contains(intentUri))) {
+        continue;
+      }
+      seenTitles.add(normalizedTitle);
+      if (intentUri != null) {
+        seenIntents.add(intentUri);
+      }
+      deduped.add(program);
+      if (deduped.length >= maxItems) {
+        break;
+      }
+    }
+
+    return List.unmodifiable(deduped);
+  }
+
+  static int _channelPriority(String packageName, TvProgram program) {
+    if (program.kind == TvProgramKind.watchNext) {
+      return 0;
+    }
+
+    final String key = (program.channelKey ?? "").toLowerCase();
+    final String name = (program.channelName ?? "").toLowerCase();
+
+    if (packageName == TvProgram.stremioPackage) {
+      if (key == "continue_watching_channel" || name.contains("continue watching")) {
+        return 1;
+      }
+      if (key == "library_series_channel" || name.contains("library - series")) {
+        return 2;
+      }
+      if (key == "library_movie_channel" || name.contains("library - movies")) {
+        return 3;
+      }
+      return 4;
+    }
+
+    if (packageName == TvProgram.youtubePackage) {
+      if (key == "yt_158" || name.contains("recommended")) {
+        return 1;
+      }
+      if (key == "yt_249" || name.contains("trending")) {
+        return 2;
+      }
+      return 3;
+    }
+
+    return 1;
   }
 
   List<TvProgram> programsExcluding(Set<String> disabledSourceIds) =>
@@ -311,5 +458,9 @@ class MarqueeCatalog {
   MarqueeCatalog restrictedTo(Set<String> packageNames) => MarqueeCatalog(
     sources.where((source) => packageNames.contains(source.packageName)).toList(growable: false),
     programs.where((program) => packageNames.contains(program.packageName)).toList(growable: false),
+    {
+      for (final entry in programsByPackage.entries)
+        if (packageNames.contains(entry.key) && entry.value.isNotEmpty) entry.key: entry.value,
+    },
   );
 }

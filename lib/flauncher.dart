@@ -21,9 +21,8 @@ import 'package:flauncher/custom_traversal_policy.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/launcher_state.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
-import 'package:flauncher/widgets/apps_grid.dart';
-import 'package:flauncher/widgets/category_row.dart';
 import 'package:flauncher/widgets/home/app_dock.dart';
+import 'package:flauncher/widgets/home/apps_up_next_page.dart';
 import 'package:flauncher/widgets/home/glass_clock_card.dart';
 import 'package:flauncher/widgets/home/hero_marquee.dart';
 import 'package:flauncher/widgets/launcher_alternative_view.dart';
@@ -46,12 +45,14 @@ class _FLauncherState extends State<FLauncher> {
 
   final FocusNode _marqueeFocusNode = FocusNode(debugLabel: "marquee");
   final FocusNode _settingsFocusNode = FocusNode(debugLabel: "settings");
+  final ScrollController _page2ScrollController = ScrollController();
   bool _showingAllApps = false;
 
   @override
   void dispose() {
     _marqueeFocusNode.dispose();
     _settingsFocusNode.dispose();
+    _page2ScrollController.dispose();
     super.dispose();
   }
 
@@ -107,7 +108,15 @@ class _FLauncherState extends State<FLauncher> {
               child: AnimatedOpacity(
                 opacity: _showingAllApps ? 1 : 0,
                 duration: _pageTransitionDuration,
-                child: const ColoredBox(color: Color(0xB3000000)),
+                child: const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xDC080A10), Color(0xF005070B)],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -163,7 +172,16 @@ class _FLauncherState extends State<FLauncher> {
   Widget _sectionsPage(List<LauncherSection> sections) => Focus(
     canRequestFocus: false,
     skipTraversal: true,
-    onFocusChange: (focused) => setState(() => _showingAllApps = focused),
+    onFocusChange: (focused) {
+      setState(() => _showingAllApps = focused);
+      if (!focused && _page2ScrollController.hasClients && _page2ScrollController.offset > 0) {
+        _page2ScrollController.animateTo(
+          0,
+          duration: _pageTransitionDuration,
+          curve: Curves.easeOutCubic,
+        );
+      }
+    },
     onKeyEvent: (node, event) {
       if (event is KeyDownEvent
           && (event.logicalKey == LogicalKeyboardKey.goBack || event.logicalKey == LogicalKeyboardKey.escape)) {
@@ -172,42 +190,10 @@ class _FLauncherState extends State<FLauncher> {
       }
       return KeyEventResult.ignored;
     },
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
-      child: SingleChildScrollView(child: _sections(sections)),
+    child: AppsUpNextPage(
+      sections: sections,
+      scrollController: _page2ScrollController,
     ),
-  );
-
-  Widget _sections(List<LauncherSection> sections) => Column(
-    children: sections.map((section) {
-      final Key sectionKey = Key(section.id.toString());
-      final Widget categoryWidget;
-
-      if (section is LauncherSpacer) {
-        return SizedBox(key: sectionKey, height: section.height.toDouble());
-      }
-
-      Category category = section as Category;
-      switch (category.type) {
-        case CategoryType.row:
-          categoryWidget = CategoryRow(
-              key: sectionKey,
-              category: category,
-              applications: category.applications
-          );
-        case CategoryType.grid:
-          categoryWidget = AppsGrid(
-              key: sectionKey,
-              category: category,
-              applications: category.applications
-          );
-      }
-
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: categoryWidget
-      );
-    }).toList(),
   );
 
   Widget _wallpaper(BuildContext context, WallpaperService wallpaperService) {

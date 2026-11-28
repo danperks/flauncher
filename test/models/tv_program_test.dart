@@ -137,5 +137,62 @@ void main() {
       final programs = catalog.programsExcluding({"channel:com.google.android.youtube.tv/Recommended for you"});
       expect(programs.map((program) => program.title), ["The Party", "Project Hail Mary"]);
     });
+
+    test("curates Stremio with Continue Watching first, then Series, then Movies, deduped", () {
+      final curated = MarqueeCatalog.fromProviderRows(
+        channels: [
+          {"_id": 300, "package_name": "com.stremio.one", "display_name": "Continue Watching", "internal_provider_id": "continue_watching_channel"},
+          {"_id": 301, "package_name": "com.stremio.one", "display_name": "Library - Movies", "internal_provider_id": "library_movie_channel"},
+          {"_id": 302, "package_name": "com.stremio.one", "display_name": "Library - Series", "internal_provider_id": "library_series_channel"},
+        ],
+        previewPrograms: [
+          {..._stremioPreview, "_id": 1, "channel_id": 301, "title": "Project Hail Mary"},
+          {..._stremioPreview, "_id": 2, "channel_id": 302, "title": "South Park", "season_display_number": "7", "episode_display_number": "4", "intent_uri": "stremio:///detail/series/tt0121955"},
+          {..._stremioPreview, "_id": 3, "channel_id": 302, "title": "MobLand", "season_display_number": "2", "episode_display_number": "10", "intent_uri": "stremio:///detail/series/tt31510819"},
+          {..._stremioPreview, "_id": 4, "channel_id": 300, "title": "South Park", "season_display_number": "7", "episode_display_number": "5", "intent_uri": "stremio:///detail/series/tt0121955/tt0121955%3A7%3A5?autoPlay=true"},
+        ],
+        watchNextPrograms: const [],
+      );
+
+      final stremioFeed = curated.programsByPackage["com.stremio.one"]!;
+      expect(stremioFeed.map((p) => p.title), ["South Park", "MobLand", "Project Hail Mary"]);
+      // Continue Watching entry won over Library - Series duplicate.
+      expect(stremioFeed.first.episodeNumber, "5");
+      expect(stremioFeed.first.cardSubtitle, "S7 E5");
+    });
+
+    test("curates YouTube with Recommended (yt_158) before Trending (yt_249)", () {
+      final curated = MarqueeCatalog.fromProviderRows(
+        channels: [
+          {"_id": 8, "package_name": "com.google.android.youtube.tv", "display_name": "Trending", "system_channel_key": "yt_249"},
+          {"_id": 7, "package_name": "com.google.android.youtube.tv", "display_name": "Recommended for you", "system_channel_key": "yt_158"},
+        ],
+        previewPrograms: [
+          {..._youtubePreview(10), "channel_id": 8, "title": "Trend 1", "weight": 0, "short_description": "TrendChan • 1 day ago"},
+          {..._youtubePreview(11), "channel_id": 7, "title": "Rec 1", "weight": 0, "short_description": "RecChan • 2 hours ago"},
+        ],
+        watchNextPrograms: const [],
+      );
+
+      final ytFeed = curated.programsByPackage["com.google.android.youtube.tv"]!;
+      expect(ytFeed.map((p) => p.title), ["Rec 1", "Trend 1"]);
+      expect(ytFeed.first.cardSubtitle, "RecChan • 2 hours ago");
+    });
+
+    test("curates ITVX Watch Next sorted by recency with resume progress threshold", () {
+      final curated = MarqueeCatalog.fromProviderRows(
+        channels: const [],
+        previewPrograms: const [],
+        watchNextPrograms: [
+          {..._itvxWatchNext, "_id": 1, "title": "Older Show", "last_engagement_time_utc_millis": 1000, "last_playback_position_millis": 1, "intent_uri": "https://app.10ft.itv.com/1"},
+          {..._itvxWatchNext, "_id": 2, "title": "Newer Show", "last_engagement_time_utc_millis": 2000, "last_playback_position_millis": 1080000, "intent_uri": "https://app.10ft.itv.com/2"},
+        ],
+      );
+
+      final itvxFeed = curated.programsByPackage["air.ITVMobilePlayer"]!;
+      expect(itvxFeed.map((p) => p.title), ["Newer Show", "Older Show"]);
+      expect(itvxFeed[0].hasResumeProgress, isTrue);
+      expect(itvxFeed[1].hasResumeProgress, isFalse);
+    });
   });
 }

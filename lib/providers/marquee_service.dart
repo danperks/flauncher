@@ -48,6 +48,7 @@ class MarqueeService extends ChangeNotifier with WidgetsBindingObserver {
   bool get enabled => _settingsService.marqueeEnabled;
   List<MarqueeSource> get sources => _catalog.sources;
   List<TvProgram> get items => enabled ? _items : const [];
+  Map<String, List<TvProgram>> get appFeeds => _catalog.programsByPackage;
   int get currentIndex => _currentIndex;
   TvProgram? get current => items.isEmpty ? null : items[_currentIndex % items.length];
 
