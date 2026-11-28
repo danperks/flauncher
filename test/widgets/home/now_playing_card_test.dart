@@ -181,6 +181,25 @@ void main() {
       expect(session.positionAt(t0.add(const Duration(seconds: 30))), 40000);
       expect(session.progressAt(t0.add(const Duration(seconds: 30))), closeTo(0.40, 0.0001));
     });
+
+    test("extracts normalized exclusion keys for episode suffixes, years, and subtitles without over-stripping", () {
+      expect(mediaTitleKeys("Severance - S01E02"), containsAll(["severance - s01e02", "severance"]));
+      expect(mediaTitleKeys("Severance · S1E2"), containsAll(["severance · s1e2", "severance"]));
+      expect(mediaTitleKeys("Severance: S01E02"), containsAll(["severance: s01e02", "severance"]));
+      expect(mediaTitleKeys("Severance (2022) - S02E03"), containsAll(["severance (2022) - s02e03", "severance"]));
+      expect(mediaTitleKeys("Dune: Part Two (2024)"), containsAll(["dune: part two (2024)", "dune: part two"]));
+      expect(mediaTitleKeys("Dune: Part Two"), isNot(contains("dune")));
+      expect(mediaTitleKeys("Spider-Man: No Way Home"), isNot(contains("spider")));
+
+      final session = NowPlayingSession(
+        packageName: TvProgram.stremioPackage,
+        appName: "Stremio",
+        title: "Half Loop - S01E02",
+        artist: "Severance",
+        album: "Season 1",
+      );
+      expect(session.exclusionKeys, containsAll(["half loop - s01e02", "half loop", "severance"]));
+    });
   });
 
   group("NowPlayingService", () {

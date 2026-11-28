@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'package:flauncher/models/now_playing_session.dart';
 import 'package:flauncher/models/tv_program.dart';
 import 'package:flauncher/providers/marquee_service.dart';
 import 'package:flauncher/widgets/home/glass.dart';
@@ -28,15 +29,23 @@ import 'package:provider/provider.dart';
 /// 1. Stremio Continue Watching (`packageName == stremioPackage` and channel name contains "continue",
 ///    channel key is `continue_watching_channel`, or `kind == watchNext`).
 /// 2. Any other `TvProgramKind.watchNext` items.
-/// Deduplicated by normalized title; falls back to [items] when no Continue Watching / Watch Next items exist.
+/// Deduplicated by normalized title and excluding any items matching [excludedTitles]
+/// or [nowPlaying]; falls back to [items] when no Continue Watching / Watch Next items exist.
 List<TvProgram> selectContinueWatchingPrograms({
   required Map<String, List<TvProgram>> appFeeds,
   required List<TvProgram> items,
   int maxItems = 2,
+  Set<String> excludedTitles = const {},
+  NowPlayingSession? nowPlaying,
 }) {
   if (maxItems <= 0) {
     return const [];
   }
+
+  final Set<String> normalizedExcluded = {
+    for (final String raw in excludedTitles) ...mediaTitleKeys(raw),
+    if (nowPlaying != null) ...nowPlaying.exclusionKeys,
+  };
 
   final List<TvProgram> stremioCw = [];
   final List<TvProgram> watchNext = [];
@@ -80,9 +89,14 @@ List<TvProgram> selectContinueWatchingPrograms({
   final List<TvProgram> result = [];
   for (final TvProgram program in pool) {
     final String key = program.title.trim().toLowerCase();
-    if (key.isEmpty || !seenTitles.add(key)) {
+    if (key.isEmpty || seenTitles.contains(key)) {
       continue;
     }
+    if (normalizedExcluded.isNotEmpty &&
+        mediaTitleKeys(program.title).any(normalizedExcluded.contains)) {
+      continue;
+    }
+    seenTitles.add(key);
     result.add(program);
     if (result.length >= maxItems) {
       break;
@@ -99,12 +113,16 @@ class ContinueWatchingCard extends StatelessWidget {
 
   final FocusNode primaryFocusNode;
   final int maxItems;
+  final Set<String> excludedTitles;
+  final NowPlayingSession? nowPlaying;
   final VoidCallback? onEmptyActivate;
 
   const ContinueWatchingCard({
     super.key,
     required this.primaryFocusNode,
     this.maxItems = 2,
+    this.excludedTitles = const {},
+    this.nowPlaying,
     this.onEmptyActivate,
   });
 
@@ -115,6 +133,8 @@ class ContinueWatchingCard extends StatelessWidget {
       appFeeds: marquee.appFeeds,
       items: marquee.items,
       maxItems: maxItems,
+      excludedTitles: excludedTitles,
+      nowPlaying: nowPlaying,
     );
 
     if (programs.isEmpty) {

@@ -509,21 +509,48 @@ public class MediaSessionHelper implements MethodChannel.MethodCallHandler {
         if (packageName == null || packageName.isEmpty()) {
             return false;
         }
-        PackageManager pm = context.getPackageManager();
-        Intent intent = pm.getLeanbackLaunchIntentForPackage(packageName);
-        if (intent == null) {
-            intent = pm.getLaunchIntentForPackage(packageName);
-        }
+        Intent intent = buildResumeLaunchIntent(context.getPackageManager(), packageName);
         if (intent == null) {
             return false;
         }
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             context.startActivity(intent);
             return true;
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    @Nullable
+    static Intent buildResumeLaunchIntent(PackageManager pm, String packageName) {
+        Intent resolved = pm.getLeanbackLaunchIntentForPackage(packageName);
+        if (resolved == null) {
+            resolved = pm.getLaunchIntentForPackage(packageName);
+        }
+        if (resolved == null) {
+            return null;
+        }
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        if (resolved.getCategories() != null) {
+            for (String category : resolved.getCategories()) {
+                intent.addCategory(category);
+            }
+        }
+        intent.setPackage(packageName);
+        ComponentName component = resolved.getComponent();
+        if (component != null) {
+            intent.setComponent(component);
+        }
+        // NEW_TASK + RESET_TASK_IF_NEEDED resumes existing tasks while keeping any
+        // separate PlayerActivity on top; SINGLE_TOP delivers to an existing top
+        // MainActivity (e.g. Stremio launched via ACTION_VIEW deep link) instead of
+        // spawning a duplicate MainActivity menu instance over active playback.
+        intent.setFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        );
+        return intent;
     }
 
     public void dispose() {

@@ -22,6 +22,7 @@ import 'package:flauncher/flauncher_channel.dart';
 import 'package:flauncher/gradients.dart';
 import 'package:flauncher/models/app.dart';
 import 'package:flauncher/models/category.dart';
+import 'package:flauncher/models/now_playing_session.dart';
 import 'package:flauncher/models/tv_program.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/launcher_state.dart';
@@ -73,15 +74,24 @@ class _FakeFLauncherChannel extends FLauncherChannel {
 }
 
 class _FakeMediaSessionChannel extends MediaSessionChannel {
+  void Function(Map<dynamic, dynamic>)? _handler;
   Map<dynamic, dynamic>? initialState;
 
   _FakeMediaSessionChannel({this.initialState});
 
   @override
-  void setSessionChangedHandler(void Function(Map<dynamic, dynamic> payload) handler) {}
+  void setSessionChangedHandler(void Function(Map<dynamic, dynamic> payload) handler) {
+    _handler = handler;
+  }
 
   @override
-  void clearHandler() {}
+  void clearHandler() {
+    _handler = null;
+  }
+
+  void emit(Map<dynamic, dynamic> payload) {
+    _handler?.call(payload);
+  }
 
   @override
   Future<Map<dynamic, dynamic>?> getState() async => initialState ?? {"permitted": true, "session": null};
@@ -199,12 +209,14 @@ Future<({
   SettingsService settings,
   _FakeMarqueeService marquee,
   _FakeFLauncherChannel channel,
+  _FakeMediaSessionChannel mediaChannel,
   NowPlayingService nowPlaying,
 })> _pumpHomepage(
   WidgetTester tester, {
   required bool withNowPlaying,
   required bool withCamera,
   String? voiceResult,
+  Map<dynamic, dynamic>? nowPlayingSession,
 }) async {
   tester.view.physicalSize = const Size(1920, 1080);
   tester.view.devicePixelRatio = 2.0;
@@ -286,26 +298,26 @@ Future<({
 
   final channel = _FakeFLauncherChannel(voiceResult: voiceResult);
   final networkService = NetworkService(channel);
-  final nowPlayingService = NowPlayingService(
-    channel: _FakeMediaSessionChannel(
-      initialState: withNowPlaying
-          ? {
-              "permitted": true,
-              "session": {
-                "packageName": TvProgram.spotifyPackage,
-                "appName": "Spotify",
-                "title": "Innocent Smile",
-                "artist": "Skepta",
-                "album": "The Fork and Knife",
-                "durationMs": 200000,
-                "positionMs": 50000,
-                "speed": 1.0,
-                "isPlaying": false,
-              },
-            }
-          : {"permitted": true, "session": null},
-    ),
+  final mediaChannel = _FakeMediaSessionChannel(
+    initialState: withNowPlaying
+        ? {
+            "permitted": true,
+            "session": nowPlayingSession ??
+                {
+                  "packageName": TvProgram.spotifyPackage,
+                  "appName": "Spotify",
+                  "title": "Innocent Smile",
+                  "artist": "Skepta",
+                  "album": "The Fork and Knife",
+                  "durationMs": 200000,
+                  "positionMs": 50000,
+                  "speed": 1.0,
+                  "isPlaying": false,
+                },
+          }
+        : {"permitted": true, "session": null},
   );
+  final nowPlayingService = NowPlayingService(channel: mediaChannel);
   addTearDown(nowPlayingService.dispose);
 
   await tester.pumpWidget(
@@ -344,6 +356,7 @@ Future<({
     settings: settingsService,
     marquee: marqueeService,
     channel: channel,
+    mediaChannel: mediaChannel,
     nowPlaying: nowPlayingService,
   );
 }
@@ -383,9 +396,77 @@ void main() {
       expect(picked.map((p) => p.title).toList(), ["Severance", "The Bear"]);
     });
 
-    test("selectDiscoveryPrograms prefers streaming catalog items and excludes Continue Watching titles", () {
+    test("selectContinueWatchingPrograms skips active NowPlayingSession across episode/year/subtitle formats", () {
+      final severance = _program(
+        id: 1,
+        title: "Severance",
+        packageName: TvProgram.stremioPackage,
+        channelName: "Continue Watching",
+        channelKey: "continue_watching_channel",
+      );
+      final sinners = _program(
+        id: 2,
+        title: "Sinners",
+        packageName: TvProgram.stremioPackage,
+        channelName: "Continue Watching",
+        channelKey: "continue_watching_channel",
+      );
+      final theBear = _program(
+        id: 3,
+        title: "The Bear",
+        packageName: TvProgram.netflixPackage,
+        kind: TvProgramKind.watchNext,
+      );
+      final feeds = {
+        TvProgram.stremioPackage: [severance, sinners],
+        TvProgram.netflixPackage: [theBear],
+      };
+      final items = [severance, sinners, theBear];
+
+      for (final NowPlayingSession session in [
+        NowPlayingSession(packageName: TvProgram.stremioPackage, appName: "Stremio", title: "Severance"),
+        NowPlayingSession(packageName: TvProgram.stremioPackage, appName: "Stremio", title: "Severance - S01E02"),
+        NowPlayingSession(packageName: TvProgram.stremioPackage, appName: "Stremio", title: "Severance · S1E2"),
+        NowPlayingSession(packageName: TvProgram.stremioPackage, appName: "Stremio", title: "Severance: S1E2"),
+        NowPlayingSession(packageName: TvProgram.stremioPackage, appName: "Stremio", title: "Severance (2022)"),
+        NowPlayingSession(
+          packageName: TvProgram.stremioPackage,
+          appName: "Stremio",
+          title: "Half Loop",
+          artist: "Severance",
+          album: "Season 1",
+        ),
+      ]) {
+        final picked = selectContinueWatchingPrograms(
+          appFeeds: feeds,
+          items: items,
+          maxItems: 1,
+          nowPlaying: session,
+        );
+        expect(picked.map((p) => p.title).toList(), ["Sinners"], reason: "Failed for session: ${session.title} / ${session.subtitle}");
+      }
+
+      // Movie with release year in Now Playing excludes matching movie and picks Watch Next fallback
+      final movieSession = NowPlayingSession(
+        packageName: TvProgram.stremioPackage,
+        appName: "Stremio",
+        title: "Sinners (2025)",
+      );
+      final pickedAfterMovie = selectContinueWatchingPrograms(
+        appFeeds: {
+          TvProgram.stremioPackage: [sinners],
+          TvProgram.netflixPackage: [theBear],
+        },
+        items: [sinners, theBear],
+        maxItems: 1,
+        nowPlaying: movieSession,
+      );
+      expect(pickedAfterMovie.map((p) => p.title).toList(), ["The Bear"]);
+    });
+
+    test("selectDiscoveryPrograms prefers streaming catalog items and excludes Continue Watching and Now Playing titles", () {
       final cw = _program(id: 1, title: "Severance", packageName: TvProgram.stremioPackage);
-      final catalog = _program(
+      final playing = _program(
         id: 2,
         title: "Dune: Part Two",
         packageName: TvProgram.netflixPackage,
@@ -396,14 +477,21 @@ void main() {
       final picks = selectDiscoveryPrograms(
         appFeeds: {
           TvProgram.stremioPackage: [cw],
-          TvProgram.netflixPackage: [catalog],
+          TvProgram.netflixPackage: [playing],
           TvProgram.youtubePackage: [other],
         },
-        items: [cw, other, catalog],
-        excludedTitles: {"severance"},
+        items: [cw, other, playing],
+        excludedTitles: {
+          "severance",
+          ...NowPlayingSession(
+            packageName: TvProgram.stremioPackage,
+            appName: "Stremio",
+            title: "Dune: Part Two (2024)",
+          ).exclusionKeys,
+        },
       );
 
-      expect(picks.map((p) => p.title).toList(), ["Dune: Part Two", "Other"]);
+      expect(picks.map((p) => p.title).toList(), ["Other"]);
     });
 
     testWidgets("3-widget layout at 960x540: Search autofocus, 2 Continue Watching tiles, Camera, Discovery, peeking Apps, zero BackdropFilter & zero overflow", (tester) async {
@@ -585,6 +673,55 @@ void main() {
       expect(page2TopReturned, closeTo(450, 1.0));
       expect(find.byKey(const ValueKey("feed-row:com.stremio.one")), findsNothing);
       expect(find.text("TV Applications"), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("homepage Bento cards deduplicate Continue Watching and Discovery against active Stremio Now Playing", (tester) async {
+      final env = await _pumpHomepage(
+        tester,
+        withNowPlaying: true,
+        withCamera: true,
+        nowPlayingSession: {
+          "packageName": TvProgram.stremioPackage,
+          "appName": "Stremio",
+          "title": "Severance - S02E03",
+          "artist": "",
+          "album": "",
+          "durationMs": 3000000,
+          "positionMs": 1200000,
+          "speed": 1.0,
+          "isPlaying": false,
+        },
+      );
+
+      // Now Playing shows Severance; Continue Watching skips Severance and shows The Bear; Discovery shows Dune: Part Two.
+      expect(find.descendant(of: find.byType(NowPlayingCard), matching: find.text("Severance - S02E03")), findsOneWidget);
+      expect(find.descendant(of: find.byType(ContinueWatchingCard), matching: find.text("Severance")), findsNothing);
+      expect(find.descendant(of: find.byType(ContinueWatchingCard), matching: find.text("The Bear")), findsOneWidget);
+      expect(find.descendant(of: find.byType(DiscoveryCard), matching: find.text("Severance")), findsNothing);
+      expect(find.descendant(of: find.byType(DiscoveryCard), matching: find.text("Dune: Part Two")), findsOneWidget);
+
+      // Switching Now Playing to Dune: Part Two (2024) updates both Continue Watching and Discovery dynamically.
+      env.mediaChannel.emit({
+        "permitted": true,
+        "session": {
+          "packageName": TvProgram.stremioPackage,
+          "appName": "Stremio",
+          "title": "Dune: Part Two (2024)",
+          "artist": "",
+          "album": "",
+          "durationMs": 9000000,
+          "positionMs": 500000,
+          "speed": 1.0,
+          "isPlaying": false,
+        },
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.descendant(of: find.byType(ContinueWatchingCard), matching: find.text("Severance")), findsOneWidget);
+      expect(find.descendant(of: find.byType(DiscoveryCard), matching: find.text("Dune: Part Two")), findsNothing);
+      expect(find.descendant(of: find.byType(DiscoveryCard), matching: find.text("Andor")), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

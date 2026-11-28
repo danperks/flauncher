@@ -18,6 +18,7 @@
 
 import 'dart:async';
 
+import 'package:flauncher/models/now_playing_session.dart';
 import 'package:flauncher/models/tv_program.dart';
 import 'package:flauncher/providers/marquee_service.dart';
 import 'package:flauncher/widgets/home/glass.dart';
@@ -57,13 +58,22 @@ List<TvProgram> selectDiscoveryPrograms({
     ...items,
   ];
 
-  final Set<String> seenTitles = {...excludedTitles};
+  final Set<String> normalizedExcluded = {
+    for (final String raw in excludedTitles) ...mediaTitleKeys(raw),
+  };
+
+  final Set<String> seenTitles = {};
   final List<TvProgram> result = [];
   for (final TvProgram program in ordered) {
     final String key = program.title.trim().toLowerCase();
-    if (key.isEmpty || !seenTitles.add(key)) {
+    if (key.isEmpty || seenTitles.contains(key)) {
       continue;
     }
+    if (normalizedExcluded.isNotEmpty &&
+        mediaTitleKeys(program.title).any(normalizedExcluded.contains)) {
+      continue;
+    }
+    seenTitles.add(key);
     result.add(program);
     if (result.length >= maxItems) {
       break;

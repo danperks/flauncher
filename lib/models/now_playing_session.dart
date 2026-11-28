@@ -18,6 +18,72 @@
 
 import 'package:flutter/foundation.dart';
 
+final RegExp _trailingYearPattern = RegExp(r"\s*[\(\[]\s*(?:19|20)\d{2}\s*[\)\]]\s*$");
+final RegExp _episodeSuffixPattern = RegExp(
+  r"\s*(?:[-–—·•|:]\s*|\s+)(?:s\d+[\s.]*e\d+|s\d+\b|\d+x\d+|season\s+\d+|ep(?:isode)?\.?\s*\d+)\b.*$",
+  caseSensitive: false,
+);
+final RegExp _spacedSeparatorPattern = RegExp(r"\s+[-–—·•|]\s+");
+final RegExp _whitespacePattern = RegExp(r"\s+");
+
+/// Builds normalized lookup keys from a media title or subtitle, including
+/// base series/movie variants with episode suffixes (` - S01E02`, ` · S1E2`,
+/// `: S1E2`, ` - Episode Title`) and trailing release years (` (2024)`) stripped.
+Set<String> mediaTitleKeys(String? raw) {
+  if (raw == null) {
+    return const {};
+  }
+  final String normalized = raw.trim().replaceAll(_whitespacePattern, " ").toLowerCase();
+  if (normalized.isEmpty) {
+    return const {};
+  }
+
+  final Set<String> keys = {normalized};
+
+  void addCandidate(String value) {
+    final String cleaned = value.trim().replaceAll(_whitespacePattern, " ");
+    if (cleaned.isNotEmpty) {
+      keys.add(cleaned);
+    }
+  }
+
+  final String withoutYear = normalized.replaceFirst(_trailingYearPattern, "").trim();
+  addCandidate(withoutYear);
+
+  for (final String source in [normalized, withoutYear]) {
+    final String withoutEpisode = source.replaceFirst(_episodeSuffixPattern, "").trim();
+    if (withoutEpisode.isNotEmpty && withoutEpisode != source) {
+      addCandidate(withoutEpisode);
+      addCandidate(withoutEpisode.replaceFirst(_trailingYearPattern, ""));
+    }
+
+    final RegExpMatch? sepMatch = _spacedSeparatorPattern.firstMatch(source);
+    if (sepMatch != null && sepMatch.start > 0) {
+      final String prefix = source.substring(0, sepMatch.start).trim();
+      addCandidate(prefix);
+      addCandidate(prefix.replaceFirst(_trailingYearPattern, ""));
+    }
+  }
+
+  return keys;
+}
+
+/// Builds normalized exclusion keys from active Now Playing session metadata so
+/// Continue Watching and Discovery cards do not repeat the currently playing title.
+Set<String> buildNowPlayingExclusionKeys({
+  String? title,
+  String? artist,
+  String? album,
+  String? subtitle,
+}) {
+  final Set<String> keys = {};
+  keys.addAll(mediaTitleKeys(title));
+  keys.addAll(mediaTitleKeys(subtitle));
+  keys.addAll(mediaTitleKeys(artist));
+  keys.addAll(mediaTitleKeys(album));
+  return keys;
+}
+
 /// Snapshot of an active Android MediaSession pushed from native code.
 class NowPlayingSession {
   final String packageName;
@@ -124,6 +190,14 @@ class NowPlayingSession {
 
   /// Stable cache identity for artwork so playback-state ticks don't reload images.
   String get artworkKey => "$packageName|$title|$album|${artUri ?? (artBytes?.length ?? 0)}";
+
+  /// Normalized title/subtitle/series keys used to deduplicate home Bento cards.
+  Set<String> get exclusionKeys => buildNowPlayingExclusionKeys(
+        title: title,
+        artist: artist,
+        album: album,
+        subtitle: subtitle,
+      );
 
   @override
   bool operator ==(Object other) =>

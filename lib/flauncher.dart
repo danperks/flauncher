@@ -20,6 +20,8 @@ import 'dart:math';
 
 import 'package:flauncher/custom_traversal_policy.dart';
 import 'package:flauncher/flauncher_channel.dart';
+import 'package:flauncher/models/now_playing_session.dart';
+import 'package:flauncher/models/tv_program.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/launcher_state.dart';
 import 'package:flauncher/providers/marquee_service.dart';
@@ -304,21 +306,51 @@ class _FLauncherState extends State<FLauncher> {
     ],
   );
 
-  Widget _widgetsBentoRow(BuildContext context) =>
-      Selector2<NowPlayingService, SettingsService, ({bool hasNowPlaying, bool showCamera})>(
-        selector: (_, nowPlaying, settings) => (
-          hasNowPlaying: nowPlaying.hasSession,
-          showCamera: settings.showCameraWidget,
-        ),
+  Widget _widgetsBentoRow(BuildContext context) => Selector2<
+        NowPlayingService,
+        SettingsService,
+        ({
+          bool hasNowPlaying,
+          String? nowPlayingTitle,
+          String? nowPlayingArtist,
+          String? nowPlayingAlbum,
+          String? nowPlayingSubtitle,
+          bool showCamera,
+        })
+      >(
+        selector: (_, nowPlaying, settings) {
+          final NowPlayingSession? session = nowPlaying.hasSession ? nowPlaying.session : null;
+          return (
+            hasNowPlaying: session != null,
+            nowPlayingTitle: session?.title,
+            nowPlayingArtist: session?.artist,
+            nowPlayingAlbum: session?.album,
+            nowPlayingSubtitle: session?.subtitle,
+            showCamera: settings.showCameraWidget,
+          );
+        },
         builder: (context, layout, _) {
           final double gap = layout.hasNowPlaying ? 10 : 12;
           final int cwMaxItems = layout.hasNowPlaying ? 1 : 2;
           final MarqueeService marquee = context.watch<MarqueeService>();
-          final Set<String> excludedTitles = selectContinueWatchingPrograms(
+          final Set<String> nowPlayingExcluded = layout.hasNowPlaying
+              ? buildNowPlayingExclusionKeys(
+                  title: layout.nowPlayingTitle,
+                  artist: layout.nowPlayingArtist,
+                  album: layout.nowPlayingAlbum,
+                  subtitle: layout.nowPlayingSubtitle,
+                )
+              : const {};
+          final List<TvProgram> cwPrograms = selectContinueWatchingPrograms(
             appFeeds: marquee.appFeeds,
             items: marquee.items,
             maxItems: cwMaxItems,
-          ).map((p) => p.title.trim().toLowerCase()).toSet();
+            excludedTitles: nowPlayingExcluded,
+          );
+          final Set<String> discoveryExcluded = {
+            ...nowPlayingExcluded,
+            for (final TvProgram p in cwPrograms) ...mediaTitleKeys(p.title),
+          };
 
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -328,6 +360,7 @@ class _FLauncherState extends State<FLauncher> {
                 child: ContinueWatchingCard(
                   primaryFocusNode: _continueWatchingFocusNode,
                   maxItems: cwMaxItems,
+                  excludedTitles: nowPlayingExcluded,
                   onEmptyActivate: () => _openSearch(context),
                 ),
               ),
@@ -347,7 +380,7 @@ class _FLauncherState extends State<FLauncher> {
               Expanded(
                 flex: 1,
                 child: DiscoveryCard(
-                  excludedTitles: excludedTitles,
+                  excludedTitles: discoveryExcluded,
                   onEmptyActivate: () => _openSearch(context),
                 ),
               ),
