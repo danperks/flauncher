@@ -77,4 +77,39 @@ public class QuickSettingsKeyServiceTest {
         assertFalse(service.handleKeyEvent(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.ACTION_UP, 0));
         assertTrue(service.toggledKeyCodes.isEmpty());
     }
+
+    @Test
+    public void isServiceEnabledInList_matchesFullAndShortNamesCaseInsensitively() {
+        String pkg = "me.efesser.flauncher";
+        String cls = "me.efesser.flauncher.QuickSettingsKeyService";
+
+        assertTrue(QuickSettingsKeyService.isServiceEnabledInList(
+                pkg, cls, "me.efesser.flauncher/me.efesser.flauncher.QuickSettingsKeyService"));
+        assertTrue(QuickSettingsKeyService.isServiceEnabledInList(
+                pkg, cls, "me.efesser.flauncher/.QuickSettingsKeyService"));
+        assertTrue(QuickSettingsKeyService.isServiceEnabledInList(
+                pkg, cls, "ME.EFESSER.FLAUNCHER/.quicksettingskeyservice"));
+        assertTrue(QuickSettingsKeyService.isServiceEnabledInList(
+                pkg, cls, "com.other.app/.OtherService:me.efesser.flauncher/.QuickSettingsKeyService:com.third/com.third.Svc"));
+        assertTrue(QuickSettingsKeyService.isServiceEnabledInList(
+                pkg, cls, " : me.efesser.flauncher/me.efesser.flauncher.QuickSettingsKeyService : "));
+    }
+
+    @Test
+    public void isServiceEnabledInList_rejectsMissingMalformedOrMismatchedEntries() {
+        String pkg = "me.efesser.flauncher";
+        String cls = "me.efesser.flauncher.QuickSettingsKeyService";
+
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(pkg, cls, null));
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(pkg, cls, ""));
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(null, cls, "me.efesser.flauncher/.QuickSettingsKeyService"));
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(pkg, null, "me.efesser.flauncher/.QuickSettingsKeyService"));
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(pkg, cls, "com.other.app/.QuickSettingsKeyService"));
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(pkg, cls, "me.efesser.flauncher.extra/.QuickSettingsKeyService"));
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(pkg, cls, "me.efesser.flauncher/.OtherService"));
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(pkg, cls, "me.efesser.flauncher/.QuickSettingsKeyServiceExtra"));
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(pkg, cls, "me.efesser.flauncher/"));
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(pkg, cls, "/.QuickSettingsKeyService"));
+        assertFalse(QuickSettingsKeyService.isServiceEnabledInList(pkg, cls, "me.efesser.flauncher.QuickSettingsKeyService"));
+    }
 }

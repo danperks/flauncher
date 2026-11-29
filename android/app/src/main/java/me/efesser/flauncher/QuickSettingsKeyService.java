@@ -74,6 +74,72 @@ public class QuickSettingsKeyService extends AccessibilityService {
     private static final long HOME_REDIRECT_DEBOUNCE_MS = 300L;
     private static final long MAGIC_BUTTON_DEBOUNCE_MS = 500L;
 
+    /**
+     * Checks whether {@code packageName}/{@code serviceClassName} appears in Android's
+     * colon-separated {@code Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES} string.
+     * Supports both {@code pkg/full.ClassName} and {@code pkg/.ShortName} forms,
+     * matched case-insensitively without relying on Android framework classes so JVM
+     * unit tests can exercise it directly.
+     */
+    public static boolean isServiceEnabledInList(
+            String packageName,
+            String serviceClassName,
+            String enabledServices) {
+        if (packageName == null || packageName.isEmpty()
+                || serviceClassName == null || serviceClassName.isEmpty()
+                || enabledServices == null || enabledServices.isEmpty()) {
+            return false;
+        }
+        String[] entries = enabledServices.split(":");
+        for (String rawEntry : entries) {
+            String entry = rawEntry.trim();
+            if (entry.isEmpty()) {
+                continue;
+            }
+            int slash = entry.indexOf('/');
+            if (slash <= 0 || slash >= entry.length() - 1) {
+                continue;
+            }
+            String entryPkg = entry.substring(0, slash).trim();
+            String entryCls = entry.substring(slash + 1).trim();
+            if (!entryPkg.equalsIgnoreCase(packageName)) {
+                continue;
+            }
+            if (entryCls.equalsIgnoreCase(serviceClassName)) {
+                return true;
+            }
+            if (entryCls.startsWith(".") && (packageName + entryCls).equalsIgnoreCase(serviceClassName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isEnabledInSettings(Context context) {
+        if (context == null) {
+            return false;
+        }
+        try {
+            int accessibilityEnabled = Settings.Secure.getInt(
+                    context.getContentResolver(),
+                    Settings.Secure.ACCESSIBILITY_ENABLED,
+                    0);
+            if (accessibilityEnabled != 1) {
+                return false;
+            }
+            String enabledServices = Settings.Secure.getString(
+                    context.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            return isServiceEnabledInList(
+                    context.getPackageName(),
+                    QuickSettingsKeyService.class.getName(),
+                    enabledServices);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to query accessibility service enabled state", e);
+            return false;
+        }
+    }
+
     private long lastHomeRedirectUptimeMs = 0L;
     private long lastMagicButtonUptimeMs = 0L;
     private volatile boolean dashboardVisible = false;
@@ -429,6 +495,7 @@ public class QuickSettingsKeyService extends AccessibilityService {
     }
 
     private void launchFLauncherHome() {
+        FullScreenCameraActivity.closeIfOpen();
         Intent home = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_SINGLE_TOP

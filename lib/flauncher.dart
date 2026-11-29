@@ -125,47 +125,61 @@ class _FLauncherState extends State<FLauncher> {
   }
 
   @override
-  Widget build(BuildContext context) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    onKeyEvent: (node, event) {
-      if (event is KeyDownEvent &&
-          (event.logicalKey == LogicalKeyboardKey.browserSearch ||
-              event.logicalKey == LogicalKeyboardKey.find)) {
-        _openSearch(context);
-        return KeyEventResult.handled;
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (didPop) {
+        return;
       }
-      return KeyEventResult.ignored;
+      final LauncherState launcherState = context.read<LauncherState>();
+      if (launcherState.launcherVisible && _showingAllApps) {
+        _searchFocusNode.requestFocus();
+        return;
+      }
+      launcherState.handleBackNavigation(context);
     },
-    child: FocusTraversalGroup(
-      policy: RowByRowTraversalPolicy(),
-      child: Stack(
-        children: [
-          Consumer<WallpaperService>(
-            builder: (_, wallpaperService, __) => _wallpaper(context, wallpaperService),
-          ),
-          Consumer<LauncherState>(
-            builder: (_, state, child) => Visibility(
-              child: child!,
-              replacement: const Center(
-                child: AlternativeLauncherView(),
-              ),
-              visible: state.launcherVisible,
+    child: Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.browserSearch ||
+                event.logicalKey == LogicalKeyboardKey.find)) {
+          _openSearch(context);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: FocusTraversalGroup(
+        policy: RowByRowTraversalPolicy(),
+        child: Stack(
+          children: [
+            Consumer<WallpaperService>(
+              builder: (_, wallpaperService, __) => _wallpaper(context, wallpaperService),
             ),
-            child: Scaffold(
-              backgroundColor: Colors.transparent,
-              body: Consumer<AppsService>(
-                builder: (context, appsService, _) {
-                  if (appsService.initialized) {
-                    return _home(context, appsService);
-                  } else {
-                    return _emptyState(context);
-                  }
-                },
+            Consumer<LauncherState>(
+              builder: (_, state, child) => Visibility(
+                child: child!,
+                replacement: const Center(
+                  child: AlternativeLauncherView(),
+                ),
+                visible: state.launcherVisible,
+              ),
+              child: Scaffold(
+                backgroundColor: Colors.transparent,
+                body: Consumer<AppsService>(
+                  builder: (context, appsService, _) {
+                    if (appsService.initialized) {
+                      return _home(context, appsService);
+                    } else {
+                      return _emptyState(context);
+                    }
+                  },
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );
@@ -408,7 +422,9 @@ class _FLauncherState extends State<FLauncher> {
     },
     onKeyEvent: (node, event) {
       if (event is KeyDownEvent &&
-          (event.logicalKey == LogicalKeyboardKey.goBack || event.logicalKey == LogicalKeyboardKey.escape)) {
+          (event.logicalKey == LogicalKeyboardKey.goBack ||
+              event.logicalKey == LogicalKeyboardKey.escape ||
+              event.logicalKey == LogicalKeyboardKey.gameButtonB)) {
         _searchFocusNode.requestFocus();
         return KeyEventResult.handled;
       }

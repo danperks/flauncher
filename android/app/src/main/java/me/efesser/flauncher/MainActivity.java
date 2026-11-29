@@ -462,11 +462,13 @@ public class MainActivity extends FlutterActivity
         Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         ResolveInfo defaultLauncher = getPackageManager().resolveActivity(intent, 0);
 
-        if (defaultLauncher != null && defaultLauncher.activityInfo != null) {
-            return defaultLauncher.activityInfo.packageName.equals(getPackageName());
+        if (defaultLauncher != null
+                && defaultLauncher.activityInfo != null
+                && getPackageName().equals(defaultLauncher.activityInfo.packageName)) {
+            return true;
         }
 
-        return false;
+        return QuickSettingsKeyService.isEnabledInSettings(this);
     }
 
     private boolean startAmbientMode()

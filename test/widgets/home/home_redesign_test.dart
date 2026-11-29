@@ -18,6 +18,7 @@
 
 import 'package:flauncher/actions.dart';
 import 'package:flauncher/flauncher.dart';
+import 'package:flauncher/flauncher_app.dart';
 import 'package:flauncher/flauncher_channel.dart';
 import 'package:flauncher/gradients.dart';
 import 'package:flauncher/models/app.dart';
@@ -40,6 +41,8 @@ import 'package:flauncher/widgets/home/hero_marquee.dart';
 import 'package:flauncher/widgets/home/hero_search_bar.dart';
 import 'package:flauncher/widgets/home/now_playing_card.dart';
 import 'package:flauncher/widgets/home/search_modal.dart';
+import 'package:flauncher/widgets/launcher_alternative_view.dart';
+import 'package:flauncher/widgets/settings/back_button_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_gen/gen_l10n/app_localizations.dart';
@@ -101,6 +104,8 @@ class _FakeAppsService extends ChangeNotifier implements AppsService {
   final Category? _dockCategory;
   final List<LauncherSection> _sections;
   final List<App> _apps;
+  bool defaultLauncher = false;
+  int startAmbientModeCalls = 0;
 
   _FakeAppsService({
     required Category? dockCategory,
@@ -129,7 +134,25 @@ class _FakeAppsService extends ChangeNotifier implements AppsService {
   Future<Uint8List> getAppIcon(String packageName) async => Uint8List.fromList(kTransparentImage);
 
   @override
+  Future<bool> isDefaultLauncher() async => defaultLauncher;
+
+  @override
+  Future<void> startAmbientMode() async {
+    startAmbientModeCalls++;
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CountingLauncherState extends LauncherState {
+  int handleBackNavigationCalls = 0;
+
+  @override
+  void handleBackNavigation(BuildContext context) {
+    handleBackNavigationCalls++;
+    super.handleBackNavigation(context);
+  }
 }
 
 class _FakeWallpaperService extends ChangeNotifier implements WallpaperService {
@@ -207,16 +230,20 @@ TvProgram _program({
 
 Future<({
   SettingsService settings,
+  _FakeAppsService apps,
   _FakeMarqueeService marquee,
   _FakeFLauncherChannel channel,
   _FakeMediaSessionChannel mediaChannel,
   NowPlayingService nowPlaying,
+  _CountingLauncherState launcherState,
 })> _pumpHomepage(
   WidgetTester tester, {
   required bool withNowPlaying,
   required bool withCamera,
   String? voiceResult,
   Map<dynamic, dynamic>? nowPlayingSession,
+  String backButtonAction = BACK_BUTTON_ACTION_NOTHING,
+  bool useFLauncherApp = false,
 }) async {
   tester.view.physicalSize = const Size(1920, 1080);
   tester.view.devicePixelRatio = 2.0;
@@ -230,6 +257,7 @@ Future<({
   await prefs.clear();
   final settingsService = SettingsService(prefs);
   await settingsService.setAppHighlightAnimationEnabled(false);
+  await settingsService.setBackButtonAction(backButtonAction);
   if (withCamera) {
     await settingsService.setCameraUrl("rtsp://example.local:8554/stream");
   }
@@ -319,6 +347,7 @@ Future<({
   );
   final nowPlayingService = NowPlayingService(channel: mediaChannel);
   addTearDown(nowPlayingService.dispose);
+  final launcherState = _CountingLauncherState();
 
   await tester.pumpWidget(
     MultiProvider(
@@ -330,23 +359,25 @@ Future<({
         ChangeNotifierProvider<MarqueeService>.value(value: marqueeService),
         ChangeNotifierProvider<NetworkService>.value(value: networkService),
         ChangeNotifierProvider<NowPlayingService>.value(value: nowPlayingService),
-        ChangeNotifierProvider(create: (_) => LauncherState()),
+        ChangeNotifierProvider<LauncherState>.value(value: launcherState),
       ],
-      child: Builder(
-        builder: (appContext) => MaterialApp(
-          actions: {
-            ...WidgetsApp.defaultActions,
-            DirectionalFocusIntent: SoundFeedbackDirectionalFocusAction(appContext),
-          },
-          localizationsDelegates: const [
-            AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-          ],
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const FLauncher(),
-        ),
-      ),
+      child: useFLauncherApp
+          ? const FLauncherApp()
+          : Builder(
+              builder: (appContext) => MaterialApp(
+                actions: {
+                  ...WidgetsApp.defaultActions,
+                  DirectionalFocusIntent: SoundFeedbackDirectionalFocusAction(appContext),
+                },
+                localizationsDelegates: const [
+                  AppLocalizations.delegate,
+                  GlobalMaterialLocalizations.delegate,
+                  GlobalWidgetsLocalizations.delegate,
+                ],
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: const FLauncher(),
+              ),
+            ),
     ),
   );
   await tester.pump();
@@ -354,10 +385,12 @@ Future<({
 
   return (
     settings: settingsService,
+    apps: appsService,
     marquee: marqueeService,
     channel: channel,
     mediaChannel: mediaChannel,
     nowPlaying: nowPlayingService,
+    launcherState: launcherState,
   );
 }
 
@@ -722,6 +755,99 @@ void main() {
       expect(find.descendant(of: find.byType(ContinueWatchingCard), matching: find.text("Severance")), findsOneWidget);
       expect(find.descendant(of: find.byType(DiscoveryCard), matching: find.text("Dune: Part Two")), findsNothing);
       expect(find.descendant(of: find.byType(DiscoveryCard), matching: find.text("Andor")), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("binding.handlePopRoute on Page 2 focuses Search without triggering CLOCK/SCREENSAVER or SystemNavigator.pop", (tester) async {
+      final platformCalls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        platformCalls.add(call);
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final env = await _pumpHomepage(
+        tester,
+        withNowPlaying: false,
+        withCamera: false,
+        backButtonAction: BACK_BUTTON_ACTION_SCREENSAVER,
+        useFLauncherApp: true,
+      );
+
+      FocusNode focusOfKey(Key key) => Focus.of(
+        tester.element(find.descendant(of: find.byKey(key), matching: find.byType(GestureDetector)).first),
+      );
+
+      // Navigate down from Search -> Continue Watching -> Page 2 (Peeking Apps)
+      expect(focusOfKey(const Key("hero-search-pill")).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(tester.getTopLeft(find.byKey(const Key("peeking-apps-shelf"))).dy, closeTo(0, 1.0));
+
+      // System Back (NavigationChannel.popRoute) while on Page 2 returns to Page 1 Search
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(focusOfKey(const Key("hero-search-pill")).hasFocus, isTrue);
+      expect(tester.getTopLeft(find.byKey(const Key("peeking-apps-shelf"))).dy, closeTo(450, 1.0));
+      expect(env.launcherState.handleBackNavigationCalls, 0);
+      expect(env.apps.startAmbientModeCalls, 0);
+      expect(env.launcherState.launcherVisible, isTrue);
+
+      // Also verify with CLOCK action on Page 2
+      await env.settings.setBackButtonAction(BACK_BUTTON_ACTION_CLOCK);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.getTopLeft(find.byKey(const Key("peeking-apps-shelf"))).dy, closeTo(0, 1.0));
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(focusOfKey(const Key("hero-search-pill")).hasFocus, isTrue);
+      expect(env.launcherState.handleBackNavigationCalls, 0);
+      expect(env.launcherState.launcherVisible, isTrue);
+      expect(find.byType(AlternativeLauncherView), findsNothing);
+
+      // Now on Page 1: popRoute, Escape, and gameButtonB each invoke handleBackNavigation once
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(env.launcherState.handleBackNavigationCalls, 1);
+      expect(env.launcherState.launcherVisible, isFalse);
+      expect(find.byType(AlternativeLauncherView), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(env.launcherState.handleBackNavigationCalls, 2);
+      expect(env.launcherState.launcherVisible, isTrue);
+      expect(find.byType(AlternativeLauncherView), findsNothing);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(env.launcherState.handleBackNavigationCalls, 3);
+      expect(env.launcherState.launcherVisible, isFalse);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.gameButtonB);
+      await tester.pump();
+      expect(env.launcherState.handleBackNavigationCalls, 4);
+      expect(env.launcherState.launcherVisible, isTrue);
+
+      expect(
+        platformCalls.where((c) => c.method == "SystemNavigator.pop"),
+        isEmpty,
+      );
       expect(tester.takeException(), isNull);
     });
   });

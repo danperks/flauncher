@@ -17,8 +17,6 @@
  */
 
 import 'package:flauncher/providers/settings_service.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
@@ -29,11 +27,18 @@ class LauncherState extends ChangeNotifier
 {
   bool _isDefaultLauncher;
   bool _launcherVisible;
+  bool _disposed = false;
 
   bool  get isDefaultLauncher => _isDefaultLauncher;
   bool  get launcherVisible => _launcherVisible;
 
   LauncherState() : _isDefaultLauncher = false, _launcherVisible = true;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
   void toggleLauncherVisibility() {
     _launcherVisible = !_launcherVisible;
@@ -42,29 +47,33 @@ class LauncherState extends ChangeNotifier
 
   Future<void> refresh(AppsService appsService) async {
     _isDefaultLauncher = await appsService.isDefaultLauncher();
-    notifyListeners();
+    if (!_disposed) {
+      notifyListeners();
+    }
   }
 
   void handleBackNavigation(BuildContext context) {
     AppsService appsService = context.read<AppsService>();
-    LauncherState launcherState = context.read<LauncherState>();
     SettingsService settingsService = context.read<SettingsService>();
 
-    if (kDebugMode || launcherState.isDefaultLauncher) {
-      launcherState.refresh(appsService);
-      String action = settingsService.backButtonAction;
+    refresh(appsService);
 
-      switch (action) {
-        case BACK_BUTTON_ACTION_CLOCK:
-          launcherState.toggleLauncherVisibility();
-          break;
-        case BACK_BUTTON_ACTION_SCREENSAVER:
-          appsService.startAmbientMode();
-          break;
-      }
+    if (!_launcherVisible) {
+      toggleLauncherVisibility();
+      return;
     }
-    else {
-      SystemNavigator.pop();
+
+    String action = settingsService.backButtonAction;
+    switch (action) {
+      case BACK_BUTTON_ACTION_CLOCK:
+        toggleLauncherVisibility();
+        break;
+      case BACK_BUTTON_ACTION_SCREENSAVER:
+        appsService.startAmbientMode();
+        break;
+      case BACK_BUTTON_ACTION_NOTHING:
+      default:
+        break;
     }
   }
 }
